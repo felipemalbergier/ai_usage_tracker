@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp"
+    android:fitsSystemWindows="true">
+
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="AI Usage Tiles" android:textSize="22sp" android:textStyle="bold" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Scan the pairing code shown on your computer with the phone camera, or paste the Gist ID or link here." />
+
+    <EditText android:id="@+id/gistId" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="12dp"
+        android:hint="Gist ID or link" android:inputType="text" android:singleLine="true" />
+
+    <Button android:id="@+id/save" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="12dp"
+        android:text="Pair" />
+
+    <TextView android:id="@+id/status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="16dp"
+        android:textIsSelectable="true" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="24dp" android:textSize="13sp"
+        android:text="Then long-press your home screen → Widgets → AI Usage → Claude, Codex or Grok usage. Tiles refresh every 15 minutes; tap a tile to flip between usage and reset times." />
+</LinearLayout>

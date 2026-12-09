@@ -1,0 +1,261 @@
+"""Tests for collector/ai_usage_collector.py. Standard library only:
+
+    python3 -m unittest discover -s tests -v
+"""
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+from contextlib import redirect_stdout, redirect_stderr
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SPEC = importlib.util.spec_from_file_location("collector", os.path.join(ROOT, "collector", "ai_usage_collector.py"))
+c = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(c)
+
+H, D = 3600, 86400
+
+
+def iso(ts):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+def write_jsonl(path, rows):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+
+
+def check_contract(test, payload):
+    """The schema v2 rules the Android app relies on (HANDOFF.md section 4)."""
+    test.assertEqual(payload["version"], 2)
+    test.assertIsInstance(payload["updated"], int)
+    test.assertIsInstance(payload["errors"], dict)
+    for s in payload["services"]:
+        test.assertIn(s["id"], ("claude", "codex", "grok"))
+        test.assertIn(s["source"], ("api", "logs", "web"))
+        test.assertGreaterEqual(len(s["windows"]), 1)
+        secs = [w["seconds"] for w in s["windows"]]
+        test.assertEqual(secs, sorted(secs))
+        for w in s["windows"]:
+            test.assertEqual(set(w), {"id", "seconds", "used_percent", "resets_at", "estimate"})
+            test.assertTrue(0 <= w["used_percent"] <= 100)
+            test.assertTrue(w["resets_at"] is None or isinstance(w["resets_at"], int))
+
+
+class Sandbox(unittest.TestCase):
+    """Each test gets an empty home: no Claude, no Codex, no config, no GitHub login."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = self.tmp.name
+        self.patches = [
+            mock.patch.object(c, "CLAUDE_DIR", os.path.join(self.home, ".claude")),
+            mock.patch.object(c, "CODEX_DIR", os.path.join(self.home, ".codex")),
+            mock.patch.object(c, "CONFIG_PATH", os.path.join(self.home, ".config", "ai-usage-tiles", "config.json")),
+            mock.patch.object(c.shutil, "which", lambda name: None),  # no gh, qrencode, security
+            mock.patch.dict(os.environ, {}, clear=False),
+        ]
+        for p in self.patches:
+            p.start()
+        os.environ.pop("AI_USAGE_GITHUB_TOKEN", None)
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+
+class Helpers(unittest.TestCase):
+    def test_parse_ts(self):
+        self.assertEqual(c.parse_ts("1970-01-01T00:00:10Z"), 10)
+        self.assertEqual(c.parse_ts(10), 10)
+        self.assertEqual(c.parse_ts(1_796_000_000_000), 1_796_000_000)  # milliseconds
+        self.assertIsNone(c.parse_ts(None))
+        self.assertIsNone(c.parse_ts("garbage"))
+
+    def test_window_id(self):
+        self.assertEqual(c.window_id(5 * H), "5h")
+        self.assertEqual(c.window_id(7 * D), "7d")
+        self.assertEqual(c.window_id(90 * 60), "90m")
+
+    def test_make_window_clamps_and_rolls_over(self):
+        now = 1_000_000
+        self.assertEqual(c.make_window(5 * H, 140, now + 60, now=now)["used_percent"], 100)
+        self.assertEqual(c.make_window(5 * H, -3, now + 60, now=now)["used_percent"], 0)
+        past = c.make_window(5 * H, 80, now - 1, now=now)
+        self.assertEqual((past["used_percent"], past["resets_at"]), (0, None))
+
+
+class Claude(Sandbox):
+    def test_not_installed_gives_no_tile(self):
+        self.assertIsNone(c.claude({}))
+
+    def test_api_used_when_logged_in(self):
+        later = time.time() + 2 * H
+        os.makedirs(os.path.join(self.home, ".claude"))
+        with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+            json.dump({"claudeAiOauth": {"accessToken": "t", "expiresAt": (time.time() + H) * 1000}}, f)
+        api = {"five_hour": {"utilization": 42, "resets_at": iso(later)},
+               "seven_day": {"utilization": 18, "resets_at": iso(later + 3 * D)},
+               "seven_day_opus": {"utilization": 99, "resets_at": iso(later)}}  # per-model: must be ignored
+        with mock.patch.object(c, "http_json", return_value=api) as h:
+            s = c.claude({})
+        self.assertEqual(h.call_args.kwargs["headers"]["Authorization"], "Bearer t")
+        self.assertEqual(s["source"], "api")
+        self.assertEqual([(w["id"], w["used_percent"]) for w in s["windows"]], [("5h", 42), ("7d", 18)])
+
+    def test_seven_day_only(self):
+        os.makedirs(os.path.join(self.home, ".claude"))
+        with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+            json.dump({"claudeAiOauth": {"accessToken": "t"}}, f)
+        api = {"five_hour": None, "seven_day": {"utilization": 5, "resets_at": iso(time.time() + D)}}
+        with mock.patch.object(c, "http_json", return_value=api):
+            self.assertEqual([w["id"] for w in c.claude({})["windows"]], ["7d"])
+
+    def test_expired_token_falls_back_to_log_estimate(self):
+        now = time.time()
+        os.makedirs(os.path.join(self.home, ".claude"))
+        with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+            json.dump({"claudeAiOauth": {"accessToken": "t", "expiresAt": (now - 60) * 1000}}, f)
+
+        def msg(ts, mid, tokens):
+            return {"type": "assistant", "timestamp": iso(ts), "requestId": mid,
+                    "message": {"id": mid, "usage": {"input_tokens": tokens, "output_tokens": 0}}}
+        write_jsonl(os.path.join(self.home, ".claude", "projects", "p", "s.jsonl"), [
+            msg(now - 2 * D, "old", 1000),          # an earlier 5h block: sets the limit
+            msg(now - 60, "a", 250), msg(now - 30, "a", 250),  # duplicate line counted once
+            msg(now - 10, "b", 250),
+        ])
+        with mock.patch.object(c, "http_json", side_effect=AssertionError("API must not be called")):
+            s = c.claude({})
+        self.assertEqual(s["source"], "logs")
+        self.assertEqual(s["windows"][0]["used_percent"], 50.0)
+        self.assertTrue(s["windows"][0]["estimate"])
+
+
+class Codex(Sandbox):
+    def test_not_installed_gives_no_tile(self):
+        self.assertIsNone(c.codex({}))
+
+    def test_latest_snapshot_wins(self):
+        now = time.time()
+        sess = os.path.join(self.home, ".codex", "sessions", "2026", "12", "09")
+        old = {"timestamp": iso(now - H), "payload": {"rate_limits": {"primary": {"used_percent": 90}}}}
+        new = {"timestamp": iso(now - 60), "payload": {"type": "token_count", "rate_limits": {
+            "primary": {"used_percent": 12.5, "window_minutes": 300, "resets_in_seconds": 3600},
+            "secondary": {"used_percent": 40, "window_minutes": 10080, "resets_at": now + 2 * D}}}}
+        write_jsonl(os.path.join(sess, "a.jsonl"), [old])
+        write_jsonl(os.path.join(sess, "b.jsonl"), [{"timestamp": iso(now), "type": "noise"}, new])
+        s = c.codex({})
+        self.assertEqual([(w["id"], w["used_percent"]) for w in s["windows"]], [("5h", 12.5), ("7d", 40)])
+        self.assertAlmostEqual(s["windows"][0]["resets_at"], now - 60 + 3600, delta=2)
+
+    def test_seven_day_only_plan(self):
+        sess = os.path.join(self.home, ".codex", "sessions")
+        write_jsonl(os.path.join(sess, "a.jsonl"), [{"timestamp": iso(time.time()), "payload": {"rate_limits": {
+            "primary": None, "secondary": {"used_percent": 44, "window_minutes": 10080}}}}])
+        self.assertEqual([w["id"] for w in c.codex({})["windows"]], ["7d"])
+
+
+class Collect(Sandbox):
+    def test_one_broken_source_does_not_hide_others(self):
+        good = c.make_service("codex", "Codex", "logs", [c.make_window(5 * H, 10, None)])
+        with mock.patch.object(c, "COLLECTORS", (("claude", lambda cfg: 1 / 0), ("codex", lambda cfg: good))), \
+             redirect_stderr(io.StringIO()):
+            p = c.collect({})
+        self.assertEqual([s["id"] for s in p["services"]], ["codex"])
+        self.assertIn("ZeroDivisionError", p["errors"]["claude"])
+        check_contract(self, p)
+
+    def test_empty_machine_uploads_nothing_fake(self):
+        p = c.collect({})
+        self.assertEqual(p["services"], [])
+        check_contract(self, p)
+
+
+class FakeGitHub:
+    """Stands in for api.github.com/gists; records what would be uploaded."""
+
+    def __init__(self, missing=()):
+        self.gists, self.calls, self.missing = {}, [], set(missing)
+
+    def __call__(self, url, method="GET", headers=None, body=None, timeout=20):
+        self.calls.append((method, url, headers))
+        if method == "POST" and url.endswith("/gists"):
+            gid = f"{len(self.gists) + 1:032x}"
+            self.gists[gid] = body
+            return {"id": gid}
+        gid = url.rsplit("/", 1)[1]
+        if method == "PATCH" and gid in self.gists and gid not in self.missing:
+            self.gists[gid]["files"].update(body["files"])
+            return {"id": gid}
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+
+class Upload(Sandbox):
+    def run_main(self, *args, gh=None, token="tok"):
+        gh = gh or FakeGitHub()
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["ai-usage-tiles", *args]), \
+             mock.patch.object(c, "github_token", lambda cfg: token), \
+             mock.patch.object(c, "http_json", gh), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            c.main()
+        return gh, out.getvalue()
+
+    def test_setup_creates_secret_gist_and_prints_pairing_link(self):
+        gh, out = self.run_main("--setup")
+        (gid, body), = gh.gists.items()
+        self.assertIs(body["public"], False)
+        check_contract(self, json.loads(body["files"]["usage.json"]["content"]))
+        self.assertEqual(gh.calls[0][2]["Authorization"], "Bearer tok")
+        self.assertIn(f"pair.html#{gid}", out)
+        with open(c.CONFIG_PATH) as f:
+            self.assertEqual(json.load(f)["gist_id"], gid)
+        if os.name == "posix":
+            self.assertEqual(os.stat(c.CONFIG_PATH).st_mode & 0o777, 0o600)
+
+    def test_timer_run_updates_same_gist(self):
+        gh, _ = self.run_main("--setup")
+        self.run_main(gh=gh)
+        self.assertEqual(len(gh.gists), 1)
+        self.assertEqual([m for m, _, _ in gh.calls], ["POST", "PATCH"])
+
+    def test_deleted_gist_is_recreated(self):
+        gh, _ = self.run_main("--setup")
+        gh.missing.update(gh.gists)
+        self.run_main(gh=gh)
+        self.assertEqual(len(gh.gists), 2)
+
+    def test_upload_holds_no_secrets(self):
+        os.makedirs(os.path.dirname(c.CONFIG_PATH))
+        with open(c.CONFIG_PATH, "w") as f:
+            json.dump({"github_token": "ghp_SECRET", "grok_cookie": "sso=SECRET"}, f)
+        with mock.patch.object(c, "grok", lambda cfg: None), \
+             mock.patch.object(c, "COLLECTORS", (("claude", c.claude), ("codex", c.codex))):
+            gh, _ = self.run_main("--setup")
+        (body,) = gh.gists.values()
+        self.assertNotIn("SECRET", json.dumps(body))
+
+    def test_no_login_stops_with_help(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_main("--setup", token=None)
+        self.assertIn("gh auth login", str(e.exception.code))
+
+    def test_missing_gist_scope_explains_fix(self):
+        def refuse(*a, **k):
+            raise urllib.error.HTTPError("u", 403, "Forbidden", {}, None)
+        with self.assertRaises(SystemExit) as e:
+            self.run_main("--setup", gh=refuse)
+        self.assertIn("gh auth refresh -s gist", str(e.exception.code))
+
+
+if __name__ == "__main__":
+    unittest.main()

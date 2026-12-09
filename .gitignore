@@ -9,3 +9,15 @@ build/
 .DS_Store
 /tmp/
 *.log
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+# Python
+__pycache__/
+# Never commit personal config (tokens, cookies)
+config.json
+.DS_Store
