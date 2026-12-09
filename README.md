@@ -87,8 +87,8 @@ It uses no admin rights and doesn't touch your Claude Code or Codex settings.
 - Per-model limits (e.g. Opus-only weekly limits) aren't shown.
 
 ## Privacy
-- The Gist holds **only**: service names, window lengths, % used and reset times. No prompts, code, tokens or cookies.
-- It's a *secret* Gist. It isn't listed anywhere, but anyone who has the link can read it.
+- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time and short error codes (like `http_403`). No prompts, code, tokens, cookies or file paths.
+- It's a *secret* Gist. It isn't listed anywhere, but anyone who has the Gist ID or link can read it, along with your GitHub username and the Gist's edit history (which shows roughly when your PC was on). Keep the link to yourself.
 - Your GitHub token and the optional Grok cookie stay in a local config file, readable only by you.
 - **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.
 

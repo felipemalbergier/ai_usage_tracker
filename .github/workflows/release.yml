@@ -43,6 +43,7 @@ jobs:
           export APP_VERSION="${APP_VERSION#v}"
           gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/ai-usage-tiles.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
       - uses: softprops/action-gh-release@v2
         with:
           files: ai-usage-tiles.apk

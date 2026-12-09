@@ -21,3 +21,35 @@ __pycache__/
 # Never commit personal config (tokens, cookies)
 config.json
 .DS_Store
+
+# Secrets and local tooling (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+keystore.properties
+google-services.json
+credentials.json
+.credentials.json
+# Android / Kotlin build output
+.kotlin/
+captures/
+.cxx/
+*.apk
+*.aab
+*.idsig
+# Python / editors
+.venv/
+venv/
+.pytest_cache/
+.coverage
+.mypy_cache/
+.ruff_cache/
+.idea/
+*.iml
+.vscode/
+*.swp
+Thumbs.db

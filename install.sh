@@ -43,7 +43,11 @@ command -v python3 >/dev/null 2>&1 || { echo "python3 is required." >&2; exit 1;
 
 # 1. Install the collector (from this checkout if present, else from GitHub)
 mkdir -p "$(dirname "$BIN")"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
+# Only a real file on disk counts as a checkout: under `curl | bash` there is none (don't pick up the cwd).
+HERE=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 if [ -n "$HERE" ] && [ -f "$HERE/collector/ai_usage_collector.py" ]; then
   cp "$HERE/collector/ai_usage_collector.py" "$BIN"
 else

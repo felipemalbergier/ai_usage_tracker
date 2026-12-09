@@ -16,7 +16,7 @@ Work through the phases **in order**, tick each item, and tell the user briefly 
 ## Phase 1: explain and get a yes
 Tell the user, in 3–4 lines:
 - what will be installed: one script, run every 5 min by the OS scheduler;
-- what leaves the computer: **only** usage %, window lengths and reset times, in a secret Gist on *their* GitHub. No prompts, code, tokens or cookies;
+- what leaves the computer: **only** usage %, window lengths, reset times and short error codes, in a secret Gist on *their* GitHub. No prompts, code, tokens or cookies. Anyone with the Gist link can see it, their GitHub username and its update history;
 - that it's unofficial, and reads Claude Code's login and Codex's logs on this computer;
 - that it can be removed with one command (Phase 8).
 

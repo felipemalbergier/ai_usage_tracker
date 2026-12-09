@@ -295,10 +295,14 @@ def load_config():
 
 
 def save_config(cfg):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, "w") as f:
+    """Write the config readable only by you, from the first byte (it can hold a token)."""
+    os.makedirs(os.path.dirname(CONFIG_PATH), mode=0o700, exist_ok=True)
+    tmp = CONFIG_PATH + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump(cfg, f, indent=2)
-    os.chmod(CONFIG_PATH, 0o600)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, CONFIG_PATH)
 
 
 def github_token(cfg):
@@ -353,6 +357,19 @@ def interactive():
         return False
 
 
+def error_code(e):
+    """Short, fixed error label for the Gist. Full text (which can hold local paths) stays on stderr."""
+    if isinstance(e, urllib.error.HTTPError):
+        return f"http_{e.code}"
+    if isinstance(e, (urllib.error.URLError, TimeoutError)):
+        return "network"
+    if isinstance(e, (ValueError, KeyError)):
+        return "parse"
+    if isinstance(e, OSError):
+        return "file"
+    return type(e).__name__
+
+
 def collect(cfg):
     services, errors = [], {}
     for sid, fn in COLLECTORS:
@@ -361,8 +378,8 @@ def collect(cfg):
             if s:
                 services.append(s)
         except Exception as e:  # one broken source must not hide the others
-            errors[sid] = f"{type(e).__name__}: {e}"[:200]
-            print(f"{sid}: {errors[sid]}", file=sys.stderr)
+            errors[sid] = error_code(e)
+            print(f"{sid}: {type(e).__name__}: {e}", file=sys.stderr)
     return {"version": SCHEMA_VERSION, "updated": round(time.time()),
             "services": services, "errors": errors}
 

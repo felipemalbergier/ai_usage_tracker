@@ -172,8 +172,15 @@ class Collect(Sandbox):
              redirect_stderr(io.StringIO()):
             p = c.collect({})
         self.assertEqual([s["id"] for s in p["services"]], ["codex"])
-        self.assertIn("ZeroDivisionError", p["errors"]["claude"])
+        self.assertEqual(p["errors"]["claude"], "ZeroDivisionError")
         check_contract(self, p)
+
+    def test_errors_never_upload_local_paths(self):
+        def broken(cfg):
+            raise OSError(13, "Permission denied", "/home/alice/.codex/sessions/x.jsonl")
+        with mock.patch.object(c, "COLLECTORS", (("codex", broken),)), redirect_stderr(io.StringIO()):
+            p = c.collect({})
+        self.assertEqual(p["errors"], {"codex": "file"})
 
     def test_empty_machine_uploads_nothing_fake(self):
         p = c.collect({})

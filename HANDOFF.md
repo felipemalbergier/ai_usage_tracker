@@ -132,7 +132,7 @@ This is the one central format. Every source is converted to it in the collector
       ]
     }
   ],
-  "errors": {"grok": "HTTPError: HTTP Error 403: Forbidden"}
+  "errors": {"grok": "http_403"}
 }
 ```
 
@@ -146,7 +146,7 @@ This is the one central format. Every source is converted to it in the collector
 | `used_percent` | 0–100, clamped |
 | `resets_at` | Epoch seconds, or **`null`** when unknown (rolling window, or no active window). The collector already zeroes windows whose reset has passed, and so does the app, because data can be up to 3 h old. |
 | `estimate` | `true` when the number is a guess (Claude log fallback). Shown with a `~` prefix. |
-| `errors` | Per-service error text. One failing source never blocks the others. |
+| `errors` | Per-service short error code (`http_403`, `network`, `parse`, `file`, or the exception type). Full text stays in the PC log, so no local paths are uploaded. One failing source never blocks the others. |
 
 **Rules both sides implement**
 - elapsed % = `100 − (resets_at − now) / seconds × 100`. It's undefined when `resets_at` is null, and then no white line is drawn.
