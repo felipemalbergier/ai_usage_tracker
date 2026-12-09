@@ -102,12 +102,60 @@ def http_json(url, method="GET", headers=None, body=None, timeout=20):
 CLAUDE_WINDOWS = (("five_hour", 5 * HOUR), ("seven_day", 7 * DAY))
 
 
+def windows_credential_blobs(pattern="*Claude*"):
+    """Secrets of the user's own Windows Credential Manager entries whose name matches pattern.
+
+    Newer Claude Code versions on Windows keep their login there instead of .credentials.json.
+    """
+    if os.name != "nt":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class CREDENTIAL(ctypes.Structure):
+        _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR),
+                    ("Comment", wintypes.LPWSTR), ("LastWritten", wintypes.FILETIME),
+                    ("CredentialBlobSize", wintypes.DWORD), ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                    ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD),
+                    ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+                    ("UserName", wintypes.LPWSTR)]
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    count, creds = wintypes.DWORD(), ctypes.POINTER(ctypes.POINTER(CREDENTIAL))()
+    if not advapi.CredEnumerateW(pattern, 0, ctypes.byref(count), ctypes.byref(creds)):
+        return []
+    blobs = []
+    try:
+        for i in range(count.value):
+            c = creds[i].contents
+            raw = ctypes.string_at(c.CredentialBlob, c.CredentialBlobSize) if c.CredentialBlobSize else b""
+            for enc in ("utf-8", "utf-16-le"):
+                try:
+                    blobs.append(raw.decode(enc))
+                    break
+                except UnicodeDecodeError:
+                    continue
+    finally:
+        advapi.CredFree(creds)
+    return blobs
+
+
 def claude_credentials():
-    """Claude Code's saved login: a file on Linux/Windows, the Keychain on macOS."""
+    """Claude Code's saved login: a file, the Windows Credential Manager, or the macOS Keychain."""
     try:
         with open(os.path.join(CLAUDE_DIR, ".credentials.json")) as f:
             return json.load(f)["claudeAiOauth"]
     except (OSError, KeyError, ValueError):
+        pass
+    try:
+        for blob in windows_credential_blobs():
+            try:
+                oauth = json.loads(blob).get("claudeAiOauth")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(oauth, dict) and oauth.get("accessToken"):
+                return oauth
+    except (OSError, AttributeError, ValueError):
         pass
     if sys.platform == "darwin" and shutil.which("security"):
         try:
@@ -351,9 +399,19 @@ def show_pairing(gist_id):
 
 
 def interactive():
+    """True only when a person can type here. On Windows, os.isatty() is also True for NUL
+    (e.g. when an AI agent or the scheduler runs us), so ask the console API instead."""
     try:
-        return os.isatty(sys.stdin.fileno())
-    except (OSError, ValueError):
+        fd = sys.stdin.fileno()
+        if not os.isatty(fd):
+            return False
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            mode = ctypes.c_uint32()
+            return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(fd), ctypes.byref(mode)))
+        return True
+    except (OSError, ValueError, AttributeError):
         return False
 
 
@@ -464,7 +522,11 @@ def doctor(cfg):
             with urllib.request.urlopen(req, timeout=15) as resp:
                 login = json.loads(resp.read().decode()).get("login", "?")
                 scopes = resp.headers.get("X-OAuth-Scopes")
-            if scopes is None or "gist" in [x.strip() for x in scopes.split(",")]:
+            if scopes is None:
+                # Fine-grained tokens (github_pat_...) don't report scopes; the first upload shows it.
+                add("ok", "GitHub login", f"@{login} via {source} (fine-grained token: needs Gists read/write, "
+                    "checked on upload)")
+            elif "gist" in [x.strip() for x in scopes.split(",")]:
                 add("ok", "GitHub login", f"@{login} via {source}")
             else:
                 add("fail", "GitHub login", f"@{login} via {source}, but no 'gist' scope (has: {scopes or 'none'})",

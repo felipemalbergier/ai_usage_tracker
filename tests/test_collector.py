@@ -61,6 +61,9 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(c, "CODEX_DIR", os.path.join(self.home, ".codex")),
             mock.patch.object(c, "CONFIG_PATH", os.path.join(self.home, ".config", "ai-usage-tiles", "config.json")),
             mock.patch.object(c.shutil, "which", lambda name: None),  # no gh, qrencode, security
+            mock.patch.object(c, "interactive", lambda: False),  # never wait for typing (NUL is a "tty" on Windows)
+            mock.patch.object(c.getpass, "getpass", side_effect=AssertionError("tests must not prompt")),
+            mock.patch.object(c, "windows_credential_blobs", lambda *a: []),  # don't read this PC's real logins
             mock.patch.dict(os.environ, {}, clear=False),
         ]
         for p in self.patches:
@@ -111,6 +114,18 @@ class Claude(Sandbox):
         self.assertEqual(h.call_args.kwargs["headers"]["Authorization"], "Bearer t")
         self.assertEqual(s["source"], "api")
         self.assertEqual([(w["id"], w["used_percent"]) for w in s["windows"]], [("5h", 42), ("7d", 18)])
+
+    def test_windows_credential_manager_login(self):
+        os.makedirs(os.path.join(self.home, ".claude"))
+        with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+            json.dump({"mcpOAuth": {}}, f)  # newer Claude Code: no claudeAiOauth in the file
+        blobs = ["not json", json.dumps({"claudeAiOauth": {"accessToken": "wcm"}})]
+        api = {"five_hour": {"utilization": 7, "resets_at": iso(time.time() + H)}}
+        with mock.patch.object(c, "windows_credential_blobs", lambda *a: blobs), \
+             mock.patch.object(c, "http_json", return_value=api) as h:
+            s = c.claude({})
+        self.assertEqual(h.call_args.kwargs["headers"]["Authorization"], "Bearer wcm")
+        self.assertEqual(s["source"], "api")
 
     def test_seven_day_only(self):
         os.makedirs(os.path.join(self.home, ".claude"))
