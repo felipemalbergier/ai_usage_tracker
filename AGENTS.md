@@ -117,6 +117,7 @@ Then tell them to delete the Gist at https://gist.github.com and uninstall the p
 |---|---|
 | "No GitHub login" | Item 2.7 |
 | "needs the 'gist' scope" / HTTP 403 | `gh auth refresh -s gist` (user runs it) |
+| HTTP 403 with a fine-grained token (`github_pat_…`) | The user edits that token at https://github.com/settings/tokens: Account permissions → Gists → Read and write. Or runs `gh auth login -s gist` (replaces the token gh uses). |
 | `[FAIL] Scheduler` | Re-run the installer. On Linux without systemd or cron, tell the user to run `ai-usage-tiles` every 5 min some other way. |
 | Gist "last updated N min ago" | The computer was asleep or off, or the scheduler isn't running. Check the scheduler. |
 | Claude shows `~` numbers | The user should run `claude` once to refresh its login |

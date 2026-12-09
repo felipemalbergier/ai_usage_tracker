@@ -32,7 +32,8 @@ if ($Uninstall) {
 # 1. Find a real Python (the Microsoft Store "python" alias is only a stub)
 $py = $null; $pyw = $null
 foreach ($cmd in 'py', 'python') {
-    $pre = if ($cmd -eq 'py') { @('-3') } else { @() }
+    # @(...) keeps an array: in PowerShell 5.1 `if` unwraps @('-3') to a string, and splatting a string passes its characters
+    $pre = @(if ($cmd -eq 'py') { '-3' })
     try {
         $exe = & $cmd @pre -c 'import sys; print(sys.executable)' 2>$null | Select-Object -First 1
         if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe.Trim())) { $py = $exe.Trim(); break }
@@ -65,8 +66,11 @@ Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settin
 Say 'Scheduled with Task Scheduler (every 5 min)'
 
 # 4. First run: GitHub login, Gist, pairing link
+# PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop'
+$ErrorActionPreference = 'Continue'
 & $py $Script --setup
 $setupOk = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = 'Stop'
 Write-Host ''
 if ($setupOk) { Say 'Done.' }
 else { Write-Host "Installed, but setup isn't finished: fix the message above, then run:  & '$py' '$Script' --setup" -ForegroundColor Yellow }

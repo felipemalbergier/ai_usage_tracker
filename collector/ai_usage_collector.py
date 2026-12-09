@@ -523,9 +523,11 @@ def doctor(cfg):
                 login = json.loads(resp.read().decode()).get("login", "?")
                 scopes = resp.headers.get("X-OAuth-Scopes")
             if scopes is None:
-                # Fine-grained tokens (github_pat_...) don't report scopes; the first upload shows it.
-                add("ok", "GitHub login", f"@{login} via {source} (fine-grained token: needs Gists read/write, "
-                    "checked on upload)")
+                # Fine-grained tokens (github_pat_...) don't report scopes; only an upload can tell.
+                add("ok" if cfg.get("gist_id") else "warn", "GitHub login",
+                    f"@{login} via {source}: fine-grained token, can't check Gist access before the first upload",
+                    "" if cfg.get("gist_id") else "If setup fails with HTTP 403, give the token Account permissions > "
+                    "Gists > Read and write, or run `gh auth login -s gist`")
             elif "gist" in [x.strip() for x in scopes.split(",")]:
                 add("ok", "GitHub login", f"@{login} via {source}")
             else:
@@ -633,7 +635,9 @@ def main():
     try:
         gist_id = upload(cfg, token, payload)
     except urllib.error.HTTPError as e:
-        hint = ("the login needs the 'gist' scope. With the GitHub CLI run: gh auth refresh -s gist"
+        hint = ("the login can't write Gists. GitHub CLI: run `gh auth refresh -s gist` (or "
+                "`gh auth login -s gist`). Fine-grained token (github_pat_...): give it "
+                "Account permissions > Gists > Read and write at https://github.com/settings/tokens"
                 if e.code in (401, 403) else "try again later")
         sys.exit(f"GitHub refused the upload (HTTP {e.code}): {hint}")
     except urllib.error.URLError as e:
