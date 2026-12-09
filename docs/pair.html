@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pair AI Usage Tiles</title>
+<style>
+  body{margin:0;font-family:system-ui,Roboto,Arial,sans-serif;background:#16161a;color:#eee;display:flex;min-height:100vh;align-items:center;justify-content:center}
+  main{max-width:360px;padding:24px;text-align:center}
+  a.btn{display:block;margin:14px 0;padding:14px;border-radius:14px;background:#D97757;color:#000;font-weight:700;text-decoration:none}
+  a.alt{background:#2a2a30;color:#eee}
+  code{display:block;margin:10px 0;padding:10px;border-radius:10px;background:#222228;word-break:break-all;user-select:all}
+  p{color:#aaa;font-size:14px}
+</style></head><body><main>
+<h1>AI Usage Tiles</h1>
+<p>Pair this phone with your computer.</p>
+<a class="btn" id="open" href="#">Open in the app</a>
+<a class="btn alt" id="apk" href="#">Don't have the app? Download it</a>
+<p>Or open the app and paste this Gist ID:</p>
+<code id="gid">–</code>
+<p style="font-size:12px">The ID never leaves your phone: it's in the part of the link (after #) that browsers don't send to any server.</p>
+</main>
+<script>
+  // Repo is taken from the page URL: https://OWNER.github.io/REPO/pair.html#<gist id>
+  const owner = location.hostname.split(".")[0];
+  const repo = location.pathname.split("/").filter(Boolean)[0] || "ai_usage_tracker";
+  const apk = `https://github.com/${owner}/${repo}/releases/latest/download/ai-usage-tiles.apk`;
+  const id = (location.hash.match(/[0-9a-fA-F]{20,40}/) || [""])[0].toLowerCase();
+  document.getElementById("gid").textContent = id || "missing - run ai-usage-tiles --pair on your computer";
+  document.getElementById("apk").href = apk;
+  const open = document.getElementById("open");
+  if (id) {
+    // Chrome on Android: intent link with a fallback to the APK when the app isn't installed.
+    open.href = /Android/i.test(navigator.userAgent)
+      ? `intent://pair?gist=${id}#Intent;scheme=aiusage;package=com.aiusage.widget;S.browser_fallback_url=${encodeURIComponent(apk)};end`
+      : `aiusage://pair?gist=${id}`;
+  } else open.style.display = "none";
+</script></body></html>

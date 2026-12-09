@@ -1,0 +1,80 @@
+# AI Usage Tiles - PC side installer for Windows (PowerShell 5.1+).
+#
+#   irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/install.ps1))) -Uninstall
+#
+# What it does (nothing else):
+#   - copies one Python script to %LOCALAPPDATA%\ai-usage-tiles
+#   - adds a per-user Task Scheduler task that runs it every 5 min, hidden (no console window)
+#   - runs setup once: finds your GitHub login, creates a secret Gist, shows the phone pairing link
+# No admin rights, no changes to Claude Code or Codex settings.
+param([switch]$Uninstall)
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = 'Stop'
+try {
+
+$Repo   = if ($env:AI_USAGE_REPO) { $env:AI_USAGE_REPO } else { 'felipemalbergier/ai_usage_tracker' }
+$Branch = if ($env:AI_USAGE_BRANCH) { $env:AI_USAGE_BRANCH } else { 'main' }
+$Dir    = Join-Path $env:LOCALAPPDATA 'ai-usage-tiles'
+$Script = Join-Path $Dir 'ai_usage_collector.py'
+$Task   = 'AI Usage Tiles'
+$Conf   = Join-Path $HOME '.config\ai-usage-tiles'
+
+function Say($m) { Write-Host $m -ForegroundColor Cyan }
+
+if ($Uninstall) {
+    Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $Dir, $Conf -ErrorAction SilentlyContinue
+    Say 'Uninstalled. Your Gist is still on GitHub; delete it at https://gist.github.com if you want.'
+    return
+}
+
+# 1. Find a real Python (the Microsoft Store "python" alias is only a stub)
+$py = $null; $pyw = $null
+foreach ($cmd in 'py', 'python') {
+    # @(...) keeps an array: in PowerShell 5.1 `if` unwraps @('-3') to a string, and splatting a string passes its characters
+    $pre = @(if ($cmd -eq 'py') { '-3' })
+    try {
+        $exe = & $cmd @pre -c 'import sys; print(sys.executable)' 2>$null | Select-Object -First 1
+        if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe.Trim())) { $py = $exe.Trim(); break }
+    } catch { }
+}
+if (-not $py) {
+    Write-Host 'Python 3 is required. Install it with:  winget install Python.Python.3.12  then run this again.' -ForegroundColor Yellow
+    return
+}
+$pyw = Join-Path (Split-Path $py) 'pythonw.exe'
+if (-not (Test-Path $pyw)) { $pyw = $py }
+
+# 2. Install the collector (from this checkout if present, else from GitHub)
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+$local = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'collector\ai_usage_collector.py' } else { $null }
+if ($local -and (Test-Path $local)) { Copy-Item $local $Script -Force }
+else { Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$Repo/$Branch/collector/ai_usage_collector.py" -OutFile $Script }
+$owner, $name = $Repo.Split('/')
+(Get-Content $Script -Raw) -replace 'https://felipemalbergier\.github\.io/ai_usage_tracker/pair\.html', "https://$owner.github.io/$name/pair.html" |
+    Set-Content $Script -Encoding UTF8 -NoNewline
+Say "Installed $Script"
+
+# 3. Run every 5 minutes, hidden, as the current user
+$action   = New-ScheduledTaskAction -Execute $pyw -Argument "`"$Script`""
+$trigger  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings `
+    -Description 'Uploads Claude/Codex/Grok usage numbers to your secret Gist for the AI Usage Tiles phone widget' -Force | Out-Null
+Say 'Scheduled with Task Scheduler (every 5 min)'
+
+# 4. First run: GitHub login, Gist, pairing link
+# PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop'
+$ErrorActionPreference = 'Continue'
+& $py $Script --setup
+$setupOk = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = 'Stop'
+Write-Host ''
+if ($setupOk) { Say 'Done.' }
+else { Write-Host "Installed, but setup isn't finished: fix the message above, then run:  & '$py' '$Script' --setup" -ForegroundColor Yellow }
+Say "Check everything:  & '$py' '$Script' --doctor"
+Say "Show the pairing link again:  & '$py' '$Script' --pair"
+Say "Uninstall:  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$Repo/$Branch/install.ps1))) -Uninstall"
+} finally { $ErrorActionPreference = $prevEAP }  # leave the user's shell as it was
