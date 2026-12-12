@@ -35,18 +35,23 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 ## Install
 
 ### Easiest: ask your AI assistant
-Paste this into Claude Code, Codex or any coding agent:
+Open Claude Code or Codex on the computer you code on and paste this prompt. That's the whole install.
 
 ```
-Install AI Usage Tiles for me. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order: check each prerequisite, help me fix anything missing (ask before installing things), install, verify with --doctor until it passes, then walk me through pairing my Android phone.
+Install AI Usage Tiles for me. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order. Use the repo's own installer and collector script; don't write your own. Check each prerequisite and help me fix anything missing, but ask before installing anything. If I use Claude Code, make sure it's signed in with my subscription (I'll run `claude auth login` myself) so I get real 5h and weekly numbers, not just an estimate. If I use Codex, make sure it's signed in with ChatGPT. On Windows the background job must run hidden and never flash a window. Never ask me to paste a token or password into this chat. Then install, run --doctor until it passes, show me what will be uploaded with --print, and walk me through pairing my Android phone.
 ```
 
-It works through the checklist in [AGENTS.md](AGENTS.md):
-- explains what gets installed
-- checks Python, Claude Code, Codex and your GitHub login
-- installs
+The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
+- explains what gets installed and what leaves your computer, and waits for your OK
+- checks Python, Claude Code, Codex and your GitHub login, and helps you fix what's missing
+- runs the installer, which copies the collector script and schedules it every 5 minutes to update your secret Gist
 - self-tests with `ai-usage-tiles --doctor`
-- guides you through the phone setup
+- gives you the pairing link and guides you through the phone setup
+
+**Good to know before you start:**
+- **Claude:** real 5h and weekly numbers need Claude Code signed in with your Pro/Max account (`claude auth login`, or `/login` inside `claude`). Without it you only get a rough 5h estimate and no weekly number.
+- **Codex:** numbers come from the rate-limit info Codex records on this computer, so they refresh when you use Codex here. Sign in with ChatGPT (`codex login`).
+- **Windows:** the scheduled job runs hidden. No console window should ever appear. If one does, re-run the installer.
 
 ### Or run it yourself
 **macOS / Linux**

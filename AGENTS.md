@@ -31,7 +31,7 @@ Continue only after they agree.
 | 2.1 | **OS** | `uname -s` (Linux/Darwin) or PowerShell `$PSVersionTable` (Windows) | Only Linux, macOS and Windows are supported |
 | 2.2 | **Python 3.8+** | `python3 --version`; Windows: `py -3 --version` | macOS: `xcode-select --install` or `brew install python`. Linux: `sudo apt install python3` (or the distro equivalent). Windows: `winget install Python.Python.3.12`, then open a new terminal. **Ask first.** |
 | 2.3 | **At least one AI tool on this computer** | Claude Code: `claude --version` and `~/.claude` exists. Codex: `codex --version` and `~/.codex/sessions` exists. | Tell the user which ones you found. If neither is found, explain that only Claude Code and Codex used *on this computer* are tracked (plus optional Grok). Ask whether to continue. |
-| 2.4 | **Claude Code is signed in with a Pro/Max plan** (if used) | `~/.claude/.credentials.json` has a `claudeAiOauth` entry (Linux; older Windows versions), a Windows Credential Manager entry with "Claude" in its name (newer Windows versions; `cmdkey /list`), or Keychain item `Claude Code-credentials` (macOS). `--doctor` reports which one it found. | Ask the user to run `claude` and `/login` with their subscription account. API-key users get only a 5h estimate. |
+| 2.4 | **Claude Code is signed in with a Pro/Max plan** (if used) | `~/.claude/.credentials.json` has a `claudeAiOauth` entry (Linux; older Windows versions), a Windows Credential Manager entry with "Claude" in its name (newer Windows versions; `cmdkey /list`), or Keychain item `Claude Code-credentials` (macOS). `--doctor` reports which one it found. | The user runs `claude auth login` (or `claude`, then `/login`) with their Pro/Max account, in their own terminal. Without it, or with an API key, Claude shows only a rough 5h estimate and no weekly limit. Tell the user this plainly. |
 | 2.5 | **Codex is signed in with ChatGPT** (if used) | `codex login status`, if available | Ask the user to run `codex login` |
 | 2.6 | **GitHub account** | Ask the user | Free sign-up at https://github.com/signup |
 | 2.7 | **GitHub login on this computer, with the `gist` scope** | `gh auth status`. The scopes line must include `gist`. A fine-grained token (`github_pat_…`) shows no scopes; it needs **Gists: read and write**, and the first upload in Phase 3 confirms it. | **Option A (preferred):** install the GitHub CLI (macOS `brew install gh`, Windows `winget install GitHub.cli`, Linux https://cli.github.com), then the user runs `gh auth login`. If `gist` is missing, the user runs `gh auth refresh -s gist`. **Option B:** the user creates a classic token with only the `gist` scope at https://github.com/settings/tokens/new?scopes=gist, then opens a **separate terminal window** (not through you) and runs `ai-usage-tiles --setup`, which asks for the token with hidden input. |
@@ -60,10 +60,11 @@ If setup stopped on the GitHub login, fix item 2.7, then run `ai-usage-tiles --s
 ## Phase 4: verify
 Run `ai-usage-tiles --doctor`. On Windows: `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py" --doctor`.
 
-- **Each `[FAIL]` line has a `fix:`.** Apply it, with the user's permission where Rules say so, and re-run until the result is "all good".
+- **Each `[FAIL]` line has a `fix:`.** Apply it, with the user's permission where Rules say so, and re-run until there are no `[FAIL]` lines.
 - **`[warn]` lines** are fine if they're about a tool the user doesn't use.
 - **Windows:** the Scheduler line must say "(hidden)". If it warns about a visible console window, re-run the installer from Phase 3.
-- **Claude "log estimate" warning:** tell the user the Claude numbers are approximate until `claude` is used again.
+- **Claude "log estimate" warning** (the result then says "working, but Claude is only an estimate"): the Claude login wasn't found or has expired, so Claude shows only an approximate 5h number and no weekly one. Have the user run `claude auth login` (item 2.4) in a normal terminal, then re-run `--doctor`.
+- **"Pairing page" / "App download" warnings:** the maintainer hasn't published them yet. Pairing still works by pasting the Gist ID (Phase 5).
 
 Also run `ai-usage-tiles --print` and show the user a one-line summary per service, e.g. "Claude: 5h 42% used, 7d 18% used".
 
