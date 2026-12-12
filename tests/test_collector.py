@@ -279,5 +279,30 @@ class Upload(Sandbox):
         self.assertIn("gh auth refresh -s gist", str(e.exception.code))
 
 
+class NoVisibleWindows(unittest.TestCase):
+    """Windows: the 5-min task must never flash a console (gh, schtasks, python.exe)."""
+
+    def test_gh_is_started_without_a_window(self):
+        flags = {"creationflags": 0x08000000}
+        with mock.patch.object(c, "NO_WINDOW", flags), \
+                mock.patch.object(c.shutil, "which", return_value="gh"), \
+                mock.patch.object(c.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="tok\n")
+            self.assertEqual(c.github_token({}), "tok")
+        self.assertEqual(run.call_args.kwargs.get("creationflags"), 0x08000000)
+        self.assertEqual(run.call_args.kwargs.get("stdin"), c.subprocess.DEVNULL)
+
+    def test_no_window_flag_only_on_windows(self):
+        self.assertEqual(bool(c.NO_WINDOW), sys.platform == "win32")
+
+    def test_hidden_task_command(self):
+        xml = "<Exec><Command>{}</Command><Arguments>x</Arguments></Exec>"
+        self.assertTrue(c.hidden_task_command(xml.format(r"C:\Py312\pythonw.exe")))
+        self.assertTrue(c.hidden_task_command(xml.format(r'"C:\Windows\System32\WScript.exe"')))
+        self.assertFalse(c.hidden_task_command(xml.format(r"C:\Py312\python.exe")))
+        self.assertFalse(c.hidden_task_command(xml.format("py.exe")))
+        self.assertFalse(c.hidden_task_command("<Task/>"))
+
+
 if __name__ == "__main__":
     unittest.main()

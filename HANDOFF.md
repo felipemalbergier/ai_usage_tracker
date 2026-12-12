@@ -99,7 +99,7 @@ archive/macos-statusbar/          # old macOS menu-bar app + Claude Code status 
 |---|---|---|
 | Collector | `~/.local/bin/ai-usage-tiles` | `%LOCALAPPDATA%\ai-usage-tiles\ai_usage_collector.py` |
 | Config (mode 600: gist_id, optional token/Grok cookie) | `~/.config/ai-usage-tiles/config.json` | `%USERPROFILE%\.config\ai-usage-tiles\config.json` |
-| Scheduler | systemd user timer `ai-usage-tiles.timer`, launchd `com.aiusagetiles.collector`, or a cron line | Task Scheduler task "AI Usage Tiles" (runs `pythonw`, no console window) |
+| Scheduler | systemd user timer `ai-usage-tiles.timer`, launchd `com.aiusagetiles.collector`, or a cron line | Task Scheduler task "AI Usage Tiles" (runs `pythonw`, or `wscript` + `run-hidden.vbs` if pythonw is missing; never a console window. The collector starts `gh`/`schtasks` with `CREATE_NO_WINDOW` so they can't flash a console either) |
 
 ---
 

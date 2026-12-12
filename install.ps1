@@ -44,7 +44,7 @@ if (-not $py) {
     return
 }
 $pyw = Join-Path (Split-Path $py) 'pythonw.exe'
-if (-not (Test-Path $pyw)) { $pyw = $py }
+if (-not (Test-Path $pyw)) { $pyw = $null }
 
 # 2. Install the collector (from this checkout if present, else from GitHub)
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -56,14 +56,22 @@ $owner, $name = $Repo.Split('/')
     Set-Content $Script -Encoding UTF8 -NoNewline
 Say "Installed $Script"
 
-# 3. Run every 5 minutes, hidden, as the current user
-$action   = New-ScheduledTaskAction -Execute $pyw -Argument "`"$Script`""
+# 3. Run every 5 minutes, hidden, as the current user.
+# Never point the task at python.exe: it opens a console window that flashes every 5 min.
+# pythonw.exe has no console; if it's missing, a tiny wscript launcher starts python with window style 0 (hidden).
+if ($pyw) {
+    $action = New-ScheduledTaskAction -Execute $pyw -Argument "`"$Script`""
+} else {
+    $Launcher = Join-Path $Dir 'run-hidden.vbs'
+    "CreateObject(""WScript.Shell"").Run """"""$py"""" """"$Script"""""", 0, True" | Set-Content $Launcher -Encoding ASCII
+    $action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\wscript.exe') -Argument "//B //Nologo `"$Launcher`""
+}
 $trigger  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings `
     -Description 'Uploads Claude/Codex/Grok usage numbers to your secret Gist for the AI Usage Tiles phone widget' -Force | Out-Null
-Say 'Scheduled with Task Scheduler (every 5 min)'
+Say 'Scheduled with Task Scheduler (every 5 min, hidden: no window will pop up)'
 
 # 4. First run: GitHub login, Gist, pairing link
 # PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop'

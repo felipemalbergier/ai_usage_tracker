@@ -9,6 +9,7 @@ Work through the phases **in order**, tick each item, and tell the user briefly 
 - **Ask before installing anything** that isn't AI Usage Tiles itself (Python, GitHub CLI, qrencode). Use the OS's normal package manager.
 - **No sudo or admin rights** for AI Usage Tiles itself. Package installs can need them; ask first.
 - **Don't edit Claude Code or Codex settings.**
+- **On Windows, nothing may ever pop up.** The scheduled task must run hidden (`pythonw.exe`, or `wscript.exe` with the installer's `run-hidden.vbs`), never `python.exe` or `py.exe`, and never through a visible PowerShell/cmd window. Always use `install.ps1` to create the task; don't create or edit it by hand.
 - If a step fails twice, stop, show the exact error, and run `ai-usage-tiles --doctor` (Phase 4).
 
 ---
@@ -51,6 +52,8 @@ Continue only after they agree.
 - "Found usage for: …"
 - a pairing link and Gist ID.
 
+On Windows, "Scheduled with Task Scheduler (every 5 min, hidden …)" confirms the task runs without a window. Tell the user nothing will flash on screen.
+
 If setup stopped on the GitHub login, fix item 2.7, then run `ai-usage-tiles --setup`. On Windows the command is `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py" --setup` (use `python` instead of `py -3` if `py` isn't found; the installer prints the exact path).
 
 ## Phase 4: verify
@@ -58,6 +61,7 @@ Run `ai-usage-tiles --doctor`. On Windows: `py -3 "$env:LOCALAPPDATA\ai-usage-ti
 
 - **Each `[FAIL]` line has a `fix:`.** Apply it, with the user's permission where Rules say so, and re-run until the result is "all good".
 - **`[warn]` lines** are fine if they're about a tool the user doesn't use.
+- **Windows:** the Scheduler line must say "(hidden)". If it warns about a visible console window, re-run the installer from Phase 3.
 - **Claude "log estimate" warning:** tell the user the Claude numbers are approximate until `claude` is used again.
 
 Also run `ai-usage-tiles --print` and show the user a one-line summary per service, e.g. "Claude: 5h 42% used, 7d 18% used".
@@ -119,6 +123,7 @@ Then tell them to delete the Gist at https://gist.github.com and uninstall the p
 | "needs the 'gist' scope" / HTTP 403 | `gh auth refresh -s gist` (user runs it) |
 | HTTP 403 with a fine-grained token (`github_pat_…`) | The user edits that token at https://github.com/settings/tokens: Account permissions → Gists → Read and write. Or runs `gh auth login -s gist` (replaces the token gh uses). |
 | `[FAIL] Scheduler` | Re-run the installer. On Linux without systemd or cron, tell the user to run `ai-usage-tiles` every 5 min some other way. |
+| Windows: a black console window flashes every 5 min | The task was set up by an older installer or by hand with `python.exe`. Update and re-run the Windows installer (Phase 3); it replaces the task with a hidden one. `--doctor` should then show the Scheduler line as "(hidden)". |
 | Gist "last updated N min ago" | The computer was asleep or off, or the scheduler isn't running. Check the scheduler. |
 | Claude shows `~` numbers | The user should run `claude` once to refresh its login |
 | Codex missing | Use Codex once (signed in with ChatGPT) on this computer |

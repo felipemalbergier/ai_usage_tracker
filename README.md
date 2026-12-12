@@ -64,7 +64,7 @@ irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/ins
 
 **What the installer does:**
 - Copies one script to your user folder.
-- Runs it every 5 minutes with your OS's own scheduler.
+- Runs it every 5 minutes with your OS's own scheduler, in the background. On Windows it runs hidden, so no window ever pops up.
 - Creates a secret Gist and prints a **pairing link**.
 
 It uses no admin rights and doesn't touch your Claude Code or Codex settings.
