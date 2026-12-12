@@ -21,11 +21,11 @@ A lightweight macOS menu bar app that displays real-time Claude Code usage metri
 ## How It Works
 
 ```
-Claude Code → statusline.sh → /tmp/claude_statusline_data.json → claude_usage_bar.py → ⚡ menu bar
+Claude Code → statusline.sh → ~/.cache/claude-usage/statusline.json → claude_usage_bar.py → ⚡ menu bar
 ```
 
 Claude Code calls `statusline.sh` on every update, passing usage data as JSON via stdin. The script:
-1. Writes the full JSON to `/tmp/claude_statusline_data.json` (read by the menu bar app)
+1. Atomically writes the full JSON to `${XDG_CACHE_HOME:-~/.cache}/claude-usage/statusline.json` (directory mode 700, file mode 600; read by the menu bar app)
 2. Outputs a compact status line that Claude Code displays in its terminal window
 
 ## Installation
@@ -42,7 +42,7 @@ Open Claude Code and paste this prompt:
 ```
 Please install the status line script from this repo:
 copy statusline.sh to ~/.claude/statusline.sh, make it executable,
-and add "statusCommand": "~/.claude/statusline.sh" to ~/.claude/settings.json.
+and add "statusLine": {"type": "command", "command": "~/.claude/statusline.sh"} to ~/.claude/settings.json.
 Then restart Claude Code.
 ```
 
@@ -63,7 +63,10 @@ Then configure Claude Code to use it by adding to `~/.claude/settings.json`:
 
 ```json
 {
-  "statusCommand": "~/.claude/statusline.sh"
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/statusline.sh"
+  }
 }
 ```
 
@@ -105,7 +108,7 @@ The status line shows:
 Edit `claude_usage_bar.py` to customize the menu bar app:
 
 ```python
-STATUSLINE_CACHE = Path("/tmp/claude_statusline_data.json")  # Data source
+STATUSLINE_CACHE = CACHE_DIR / "statusline.json"  # Data source (~/.cache/claude-usage/)
 REFRESH_SEC = 10  # Refresh interval in seconds
 ```
 
