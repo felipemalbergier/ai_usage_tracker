@@ -1,6 +1,6 @@
 # AI Usage Tracker
 
-See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have left, at a glance.
+See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have used, at a glance.
 
 | Part | Folder | Status |
 |---|---|---|
@@ -14,7 +14,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 
 ```
 ┌───────────────┐   ┌───────────────┐
-│ Claude    65% │   │ Claude      ↻ │
+│ Claude    35% │   │ Claude      ↻ │
 │ 5h ▓▓▓░┃░░░░  │   │ 5h      15:10 │
 │ 7d ▓▓▓▓┃░░░   │   │      in 2h 24m│
 │   ↻ 2h 24m    │   │ 7d  Thu 09:00 │
@@ -23,6 +23,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 ```
 
 - **One 1×1 tile per subscription.** Put each one anywhere, like an app icon.
+- **Big number** = how much of the shortest window (usually 5h) you've used.
 - **Bar fill** = how much you've used. **White line** = how much of the window's time has passed.
   - 🟢 behind the line: on track to last until reset
   - 🟡 up to 15 points ahead: a bit fast
