@@ -1,0 +1,5 @@
+<resources>
+    <string name="desc_claude">Claude Code 5h / 7d usage and pace</string>
+    <string name="desc_codex">Codex 5h / 7d usage and pace</string>
+    <string name="desc_grok">Grok usage (experimental)</string>
+</resources>

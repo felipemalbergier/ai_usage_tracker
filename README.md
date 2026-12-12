@@ -1,119 +1,127 @@
-# Claude Usage Status Bar
+# AI Usage Tracker
 
-A lightweight macOS menu bar app that displays real-time Claude Code usage metrics including rate limits, context window usage, and session costs. Also includes a Claude Code status line script that shows usage directly in the Claude terminal window.
+See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have left, at a glance.
 
-## Features
-
-- **Rate Limit Monitoring**: Track 5-hour and 7-day rate limit usage with visual progress bars and time until reset
-- **Context Window Usage**: See current context window utilization
-- **Session Costs**: Display total session cost in USD
-- **Auto-Refresh**: Updates every 10 seconds (configurable)
-- **Menu Bar Integration**: Sleek macOS menu bar app using `rumps`
-- **Claude Terminal Status Line**: Shows a compact usage summary directly in the Claude Code window
-
-## Requirements
-
-- macOS (10.13+)
-- Python 3.7+
-- `rumps` library (installed automatically by launch script)
-- `jq` (for the status line script — install via `brew install jq`)
-
-## How It Works
-
-```
-Claude Code → statusline.sh → ~/.cache/claude-usage/statusline.json → claude_usage_bar.py → ⚡ menu bar
-```
-
-Claude Code calls `statusline.sh` on every update, passing usage data as JSON via stdin. The script:
-1. Atomically writes the full JSON to `${XDG_CACHE_HOME:-~/.cache}/claude-usage/statusline.json` (directory mode 700, file mode 600; read by the menu bar app)
-2. Outputs a compact status line that Claude Code displays in its terminal window
-
-## Installation
-
-```bash
-git clone https://github.com/felipemalbergier/Claude-Usage-Status-Bar.git
-cd Claude-Usage-Status-Bar
-```
-
-### Option A — Ask Claude to install it for you
-
-Open Claude Code and paste this prompt:
-
-```
-Please install the status line script from this repo:
-copy statusline.sh to ~/.claude/statusline.sh, make it executable,
-and add "statusLine": {"type": "command", "command": "~/.claude/statusline.sh"} to ~/.claude/settings.json.
-Then restart Claude Code.
-```
-
-Claude will handle the file copy, permissions, and settings update automatically.
-
-### Option B — Manual setup
-
-#### 1. Set up the Claude Code status line
-
-Copy `statusline.sh` to your Claude config directory and make it executable:
-
-```bash
-cp statusline.sh ~/.claude/statusline.sh
-chmod +x ~/.claude/statusline.sh
-```
-
-Then configure Claude Code to use it by adding to `~/.claude/settings.json`:
-
-```json
-{
-  "statusLine": {
-    "type": "command",
-    "command": "~/.claude/statusline.sh"
-  }
-}
-```
-
-Restart Claude Code. You should see a line like this in your Claude terminal window:
-
-```
-11:49:13 [Sonnet 4.6] 5h: 13% (resets 4h 10m)  7d: 62% (resets 1d 1h)
-```
-
-#### 2. Launch the menu bar app
-
-```bash
-./launch.sh
-```
-
-The script will:
-1. Check Python 3 is available
-2. Install `rumps` if needed
-3. Kill any existing instance
-4. Launch the menu bar app in the background
-
-Look for the ⚡ icon in your macOS menu bar!
-
-## Status Line Output
-
-The status line shows:
-
-| Field | Example | Description |
+| Part | Folder | Status |
 |---|---|---|
-| Timestamp | `11:49:13` | Time of last update |
-| Model | `[Sonnet 4.6]` | Current model |
-| 5h usage | `5h: 13%` | 5-hour rate limit used |
-| 5h reset | `(resets 4h 10m)` | Time until 5h window resets |
-| 7d usage | `7d: 62%` | 7-day rate limit used |
-| 7d reset | `(resets 1d 1h)` | Time until 7d window resets |
+| **Android home-screen tiles** ("AI Usage Tiles") | [`android/`](android) + PC collector in [`collector/`](collector) | Ready to install (below) |
+| **Windows widget** | [`windows/`](windows) | Placeholder, design not decided yet |
+| Old macOS menu-bar app + Claude Code status line | [`archive/macos-statusbar/`](archive/macos-statusbar) | Archived, not maintained |
 
-## Configuration
+## AI Usage Tiles (Android)
 
-Edit `claude_usage_bar.py` to customize the menu bar app:
+Small Android home-screen tiles that show how much of your **Claude**, **Codex** and **Grok** subscription limits you've used, and whether you're on pace to last until they reset.
 
-```python
-STATUSLINE_CACHE = CACHE_DIR / "statusline.json"  # Data source (~/.cache/claude-usage/)
-REFRESH_SEC = 10  # Refresh interval in seconds
+```
+┌───────────────┐   ┌───────────────┐
+│ Claude    65% │   │ Claude      ↻ │
+│ 5h ▓▓▓░┃░░░░  │   │ 5h      15:10 │
+│ 7d ▓▓▓▓┃░░░   │   │      in 2h 24m│
+│   ↻ 2h 24m    │   │ 7d  Thu 09:00 │
+└───────────────┘   └───────────────┘
+   page 1: usage       page 2: exact reset times (tap to flip)
 ```
 
-Edit `statusline.sh` to customize what appears in the Claude terminal window.
+- **One 1×1 tile per subscription.** Put each one anywhere, like an app icon.
+- **Bar fill** = how much you've used. **White line** = how much of the window's time has passed.
+  - 🟢 behind the line: on track to last until reset
+  - 🟡 up to 15 points ahead: a bit fast
+  - 🔴 more than 15 points ahead: you'll run out before reset
+- Handles 5h + 7d limits, only 7d, or other window lengths.
+- **You own your data.** Numbers go to a secret Gist in *your* GitHub account. There's no server and no account with us.
+
+> Unofficial. Not affiliated with Anthropic, OpenAI or xAI. "Claude", "Codex" and "Grok" are trademarks of their owners. It reads usage through undocumented endpoints and local log files, which may change without notice.
+
+## Install
+
+### Easiest: ask your AI assistant
+Open Claude Code or Codex on the computer you code on and paste this prompt. That's the whole install.
+
+```
+Install AI Usage Tiles for me. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order. Use the repo's own installer and collector script; don't write your own. Check each prerequisite and help me fix anything missing, but ask before installing anything. If I use Claude Code, make sure it's signed in with my subscription (I'll run `claude auth login` myself) so I get real 5h and weekly numbers, not just an estimate. If I use Codex, make sure it's signed in with ChatGPT. On Windows the background job must run hidden and never flash a window. Never ask me to paste a token or password into this chat. Then install, run --doctor until it passes, show me what will be uploaded with --print, and walk me through pairing my Android phone.
+```
+
+The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
+- explains what gets installed and what leaves your computer, and waits for your OK
+- checks Python, Claude Code, Codex and your GitHub login, and helps you fix what's missing
+- runs the installer, which copies the collector script and schedules it every 5 minutes to update your secret Gist
+- self-tests with `ai-usage-tiles --doctor`
+- gives you the pairing link and guides you through the phone setup
+
+**Good to know before you start:**
+- **Claude:** real 5h and weekly numbers need Claude Code signed in with your Pro/Max account (`claude auth login`, or `/login` inside `claude`). Without it you only get a rough 5h estimate and no weekly number.
+- **Codex:** numbers come from the rate-limit info Codex records on this computer, so they refresh when you use Codex here. Sign in with ChatGPT (`codex login`).
+- **Windows:** the scheduled job runs hidden. No console window should ever appear. If one does, re-run the installer.
+
+### Or run it yourself
+**macOS / Linux** (not tested on a real computer yet; Windows 11 is)
+```bash
+curl -fsSL https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/install.sh | bash
+```
+**Windows (PowerShell)**
+```powershell
+irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/install.ps1 | iex
+```
+
+**Needs:**
+- Python 3.
+- A GitHub login: either the [GitHub CLI](https://cli.github.com) signed in with `gh auth login` (easiest), or a token with only the `gist` scope.
+
+**What the installer does:**
+- Copies one script to your user folder.
+- Runs it every 5 minutes with your OS's own scheduler, in the background. On Windows it runs hidden, so no window ever pops up.
+- Creates a secret Gist and prints a **pairing link**.
+
+On Windows, run it from a normal PowerShell window (Start menu), not a terminal inside another app such as the Claude desktop app.
+
+It uses no admin rights and doesn't touch your Claude Code or Codex settings.
+
+### Phone
+1. Open the pairing link on your Android phone, or scan the QR code if you have `qrencode` installed. It offers the APK download and pairs the app in one tap. You can also download [`ai-usage-tiles.apk`](https://github.com/felipemalbergier/ai_usage_tracker/releases/latest/download/ai-usage-tiles.apk) directly and paste the Gist ID into the app.
+2. Long-press the home screen → **Widgets** → **AI Usage Tiles** → add Claude, Codex and/or Grok.
+
+## What's supported
+
+| Service | How usage is read | Notes |
+|---|---|---|
+| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | If that fails, a `~` estimate from local logs (5h only) |
+| Codex (ChatGPT plan, Codex CLI) | Rate-limit info Codex writes to its local session logs | Updates when you use Codex on that computer |
+| Grok (app/website) | **Experimental, off by default.** grok.com's limits endpoint with your browser cookie | See [HANDOFF.md §5.3](HANDOFF.md). May be blocked. |
+
+**Limits:**
+- Only computers running the collector count. Claude Code on the web and Codex cloud tasks show up late or not at all.
+- Grok usage from your phone isn't tracked.
+- Per-model limits (e.g. Opus-only weekly limits) aren't shown.
+
+## Privacy
+- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). No prompts, code, tokens, cookies or file paths.
+- It's a *secret* Gist. It isn't listed anywhere, but anyone who has the Gist ID or link can read it, along with your GitHub username and the Gist's edit history (which shows roughly when your PC was on). Keep the link to yourself.
+- Your GitHub token and the optional Grok cookie stay in a local config file, readable only by you.
+- **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.
+
+## Commands
+There's one install per user, always in the same place. Re-running the installer updates it in place and keeps your Gist and phone pairing.
+
+| | Windows | macOS / Linux |
+|---|---|---|
+| Run it as | `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py"` | `~/.local/bin/ai-usage-tiles` |
+| Config | `%LOCALAPPDATA%\ai-usage-tiles\config.json` | `~/.config/ai-usage-tiles/config.json` |
+| Schedule | Task Scheduler task `AI Usage Tiles` | launchd `com.aiusagetiles.collector` (macOS), systemd `ai-usage-tiles.timer` or cron (Linux) |
+
+Add one of these after it:
+```
+--setup   # (re)connect GitHub and show the pairing link
+--pair    # show the pairing link again
+--print   # see exactly what would be uploaded
+--doctor  # check everything, with a fix for each problem
+```
+
+## For maintainers
+- Forks: set `AI_USAGE_REPO=you/your-fork` when running the installer, or replace `felipemalbergier/ai_usage_tracker` everywhere.
+- Turn on **GitHub Pages** (Settings → Pages → branch `main`, folder `/docs`). The pairing page lives there.
+- Publish the app by pushing a tag: `git tag v1.0.0 && git push --tags`. Add the signing secrets listed in `.github/workflows/release.yml` so updates install cleanly.
+- Tests: `python3 -m unittest discover -s tests -v` (also run by CI on every push).
+- Spec, data contract and decisions: [HANDOFF.md](HANDOFF.md).
 
 ## License
-
 MIT
