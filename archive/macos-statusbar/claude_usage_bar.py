@@ -20,7 +20,8 @@ except ImportError:
     raise SystemExit(1)
 
 # ── Config ────────────────────────────────────────────────────────────────────
-STATUSLINE_CACHE = Path("/tmp/claude_statusline_data.json")
+CACHE_DIR        = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "claude-usage"
+STATUSLINE_CACHE = CACHE_DIR / "statusline.json"   # written by statusline.sh
 REFRESH_SEC      = 10   # how often to re-read the cache file
 
 
