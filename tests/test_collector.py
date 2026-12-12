@@ -60,10 +60,12 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(c, "CLAUDE_DIR", os.path.join(self.home, ".claude")),
             mock.patch.object(c, "CODEX_DIR", os.path.join(self.home, ".codex")),
             mock.patch.object(c, "CONFIG_PATH", os.path.join(self.home, ".config", "ai-usage-tiles", "config.json")),
+            mock.patch.object(c, "LEGACY_CONFIG_PATH", os.path.join(self.home, ".config", "ai-usage-tiles", "config.json")),
             mock.patch.object(c.shutil, "which", lambda name: None),  # no gh, qrencode, security
             mock.patch.object(c, "interactive", lambda: False),  # never wait for typing (NUL is a "tty" on Windows)
             mock.patch.object(c.getpass, "getpass", side_effect=AssertionError("tests must not prompt")),
             mock.patch.object(c, "windows_credential_blobs", lambda *a: []),  # don't read this PC's real logins
+            mock.patch.object(c, "link_missing", lambda url: False),  # no network
             mock.patch.dict(os.environ, {}, clear=False),
         ]
         for p in self.patches:
@@ -277,6 +279,180 @@ class Upload(Sandbox):
         with self.assertRaises(SystemExit) as e:
             self.run_main("--setup", gh=refuse)
         self.assertIn("gh auth refresh -s gist", str(e.exception.code))
+
+
+class Pairing(Sandbox):
+    def pair(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            c.show_pairing("abc123")
+        return out.getvalue()
+
+    def test_link_shown_when_page_is_online(self):
+        self.assertIn("pair.html#abc123", self.pair())
+
+    def test_dead_link_is_not_offered(self):
+        with mock.patch.object(c, "link_missing", lambda url: True):
+            out = self.pair()
+        self.assertIn("Gist ID: abc123", out)
+        self.assertNotIn("pair.html", out)
+
+    def test_apk_url_follows_the_pairing_page(self):
+        with mock.patch.object(c, "PAIR_PAGE", "https://me.github.io/fork/pair.html"):
+            self.assertEqual(c.apk_url(), "https://github.com/me/fork/releases/latest/download/ai-usage-tiles.apk")
+        with mock.patch.object(c, "PAIR_PAGE", "https://example.com/pair.html"):
+            self.assertIsNone(c.apk_url())
+
+
+class LinkMissing(unittest.TestCase):
+    def check(self, error):
+        with mock.patch.object(c.urllib.request, "urlopen", side_effect=error):
+            return c.link_missing("https://example.com/x")
+
+    def test_only_a_missing_page_counts(self):
+        self.assertTrue(self.check(urllib.error.HTTPError("u", 404, "Not Found", {}, None)))
+        self.assertFalse(self.check(urllib.error.HTTPError("u", 503, "Busy", {}, None)))
+        self.assertFalse(self.check(urllib.error.URLError("offline")))
+
+
+class Doctor(Sandbox):
+    schedules = ["AI Usage Tiles"]
+
+    def run_doctor(self, oauth=None, api=None, private=False):
+        os.makedirs(os.path.join(self.home, ".claude"))
+        if oauth:
+            with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+                json.dump({"claudeAiOauth": oauth}, f)
+
+        def http(url, *a, **k):
+            if "anthropic" in url:
+                if api is None:
+                    raise urllib.error.URLError("down")
+                return api
+            usage = json.dumps({"updated": time.time(), "services": []})
+            return {"files": {c.GIST_FILE: {"content": usage}}}
+
+        user = mock.MagicMock()
+        user.__enter__.return_value = mock.Mock(read=lambda: b'{"login": "me"}', headers={"X-OAuth-Scopes": "gist"})
+        out = io.StringIO()
+        with mock.patch.object(c, "http_json", http), \
+                mock.patch.object(c, "github_token", lambda cfg: "tok"), \
+                mock.patch.object(c, "scheduler_status", lambda: ("ok", "Scheduler", "x", "")), \
+                mock.patch.object(c, "collector_schedules", lambda: self.schedules), \
+                mock.patch.object(c, "private_app_copy", lambda p: private), \
+                mock.patch.object(c.urllib.request, "urlopen", return_value=user), \
+                redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = c.doctor({"gist_id": "abc"})
+        return code, out.getvalue()
+
+    def test_exact_numbers_are_all_good(self):
+        api = {"five_hour": {"utilization": 34, "resets_at": iso(time.time() + H)}}
+        code, out = self.run_doctor({"accessToken": "t"}, api)
+        self.assertEqual(code, 0)
+        self.assertIn("all good", out)
+
+    def test_estimate_is_not_all_good(self):
+        code, out = self.run_doctor()
+        self.assertEqual(code, 0)  # it works, so it must not block the install
+        self.assertNotIn("all good", out)
+        self.assertIn("only an estimate", out)
+        self.assertIn("claude auth login", out)
+
+    def test_expired_login_is_named(self):
+        _, out = self.run_doctor({"accessToken": "t", "expiresAt": (time.time() - 60) * 1000})
+        self.assertIn("saved login expired", out)
+
+    def test_duplicate_schedules_fail(self):
+        self.schedules = ["AI Usage Tiles", "My usage task"]
+        code, out = self.run_doctor()
+        self.assertEqual(code, 1)
+        self.assertIn("[FAIL] Duplicates: 2 schedules", out)
+
+    def test_private_app_copy_fails(self):
+        code, out = self.run_doctor(private=True)
+        self.assertEqual(code, 1)
+        self.assertIn("[FAIL] Install location", out)
+
+
+class OneInstall(Sandbox):
+    def test_windows_config_moves_next_to_the_script_once(self):
+        old = os.path.join(self.home, "old", "config.json")
+        new = os.path.join(self.home, "Local", "ai-usage-tiles", "config.json")
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w") as f:
+            json.dump({"gist_id": "abc"}, f)
+        with mock.patch.object(c, "LEGACY_CONFIG_PATH", old), mock.patch.object(c, "CONFIG_PATH", new):
+            self.assertEqual(c.load_config(), {"gist_id": "abc"})
+            self.assertFalse(os.path.exists(old))
+            self.assertEqual(c.load_config(), {"gist_id": "abc"})
+
+    def test_only_one_run_at_a_time(self):
+        first = c.run_lock()
+        self.assertTrue(first)
+        self.assertIsNone(c.run_lock())
+        os.remove(first)
+        self.assertTrue(c.run_lock())
+
+    def test_stale_lock_is_taken_over(self):
+        lock = c.run_lock()
+        old = time.time() - c.LOCK_STALE_SECONDS - 5
+        os.utime(lock, (old, old))
+        self.assertEqual(c.run_lock(), lock)
+
+    def test_locked_run_uploads_nothing(self):
+        c.run_lock()
+        with mock.patch.object(sys, "argv", ["ai-usage-tiles"]), \
+                mock.patch.object(c, "upload_and_report", side_effect=AssertionError("must not upload")), \
+                redirect_stderr(io.StringIO()):
+            c.main()
+
+    def test_windows_task_list_finds_every_copy(self):
+        csv_out = ('"HostName","TaskName","Next Run Time","Status","Logon Mode","Last Run Time","Last Result",'
+                   '"Author","Task To Run"\n'
+                   '"PC","\\AI Usage Tiles","x","Ready","I","x","0","me","C:\\Py\\pythonw.exe C:\\a\\ai_usage_collector.py"\n'
+                   '"PC","\\AI Usage Tiles","x","Ready","I","x","0","me","C:\\Py\\pythonw.exe C:\\a\\ai_usage_collector.py"\n'
+                   '"PC","\\Usage copy","x","Ready","I","x","0","me","wscript.exe C:\\L\\ai-usage-tiles\\run-hidden.vbs"\n'
+                   '"PC","\\Other","x","Ready","I","x","0","me","notepad.exe"\n')
+        with mock.patch.object(c.sys, "platform", "win32"), \
+                mock.patch.object(c, "run_hidden", lambda cmd, timeout: mock.Mock(returncode=0, stdout=csv_out)):
+            self.assertEqual(c.collector_schedules(), ["AI Usage Tiles", "Usage copy"])
+
+
+class PrivateAppCopy(unittest.TestCase):
+    def check(self, real):
+        with mock.patch.object(c.os.path, "realpath", return_value=real):
+            return c.private_app_copy("x")
+
+    def test_detects_redirected_folder(self):
+        base = "C:\\Users\\me\\AppData\\Local\\"
+        self.assertTrue(self.check(base + "Packages\\Claude_abc\\LocalCache\\Local\\ai-usage-tiles\\c.py"))
+        self.assertFalse(self.check(base + "ai-usage-tiles\\c.py"))
+        self.assertFalse(self.check("/home/me/.local/share/ai-usage-tiles/c.py"))
+
+
+class NoVisibleWindows(unittest.TestCase):
+    """Windows: the 5-min task must never flash a console (gh, schtasks, python.exe)."""
+
+    def test_gh_is_started_without_a_window(self):
+        flags = {"creationflags": 0x08000000}
+        with mock.patch.object(c, "NO_WINDOW", flags), \
+                mock.patch.object(c.shutil, "which", return_value="gh"), \
+                mock.patch.object(c.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="tok\n")
+            self.assertEqual(c.github_token({}), "tok")
+        self.assertEqual(run.call_args.kwargs.get("creationflags"), 0x08000000)
+        self.assertEqual(run.call_args.kwargs.get("stdin"), c.subprocess.DEVNULL)
+
+    def test_no_window_flag_only_on_windows(self):
+        self.assertEqual(bool(c.NO_WINDOW), sys.platform == "win32")
+
+    def test_hidden_task_command(self):
+        xml = "<Exec><Command>{}</Command><Arguments>x</Arguments></Exec>"
+        self.assertTrue(c.hidden_task_command(xml.format(r"C:\Py312\pythonw.exe")))
+        self.assertTrue(c.hidden_task_command(xml.format(r'"C:\Windows\System32\WScript.exe"')))
+        self.assertFalse(c.hidden_task_command(xml.format(r"C:\Py312\python.exe")))
+        self.assertFalse(c.hidden_task_command(xml.format("py.exe")))
+        self.assertFalse(c.hidden_task_command("<Task/>"))
 
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ OS="$(uname -s)"
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 
-uninstall() {
+# Remove every schedule that runs the collector, so a re-install never leaves two
+remove_schedules() {
   if [ "$OS" = "Darwin" ]; then
     launchctl unload "$HOME/Library/LaunchAgents/$LABEL.plist" 2>/dev/null || true
     rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -32,6 +33,10 @@ uninstall() {
   if command -v crontab >/dev/null 2>&1 && crontab -l 2>/dev/null | grep -q ai-usage-tiles; then
     crontab -l 2>/dev/null | grep -v ai-usage-tiles | crontab -
   fi
+}
+
+uninstall() {
+  remove_schedules
   rm -f "$BIN"
   rm -rf "$CONF_DIR"
   say "Uninstalled. Your Gist is still on GitHub; delete it at https://gist.github.com if you want."
@@ -59,7 +64,8 @@ sed -i.bak "s#https://felipemalbergier.github.io/ai_usage_tracker/pair.html#http
 chmod 755 "$BIN"
 say "Installed $BIN"
 
-# 2. Run every 5 minutes
+# 2. Run every 5 minutes, with exactly one scheduler: drop the old ones first
+remove_schedules
 PY="$(command -v python3)"
 if [ "$OS" = "Darwin" ]; then
   PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"

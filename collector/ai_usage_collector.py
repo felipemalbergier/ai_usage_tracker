@@ -34,7 +34,14 @@ import urllib.request
 
 SCHEMA_VERSION = 2
 HOME = os.path.expanduser("~")
-CONFIG_PATH = os.path.join(HOME, ".config", "ai-usage-tiles", "config.json")
+# Fixed locations, so every install, update and AI assistant finds the same copy (AGENTS.md, "Where it lives").
+# Windows keeps everything in one folder, next to the script; macOS/Linux use ~/.config.
+LEGACY_CONFIG_PATH = os.path.join(HOME, ".config", "ai-usage-tiles", "config.json")
+if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+    CONFIG_PATH = os.path.join(os.environ["LOCALAPPDATA"], "ai-usage-tiles", "config.json")
+else:
+    CONFIG_PATH = LEGACY_CONFIG_PATH
+LOCK_STALE_SECONDS = 600
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR", os.path.join(HOME, ".claude"))
 CODEX_DIR = os.environ.get("CODEX_HOME", os.path.join(HOME, ".codex"))
 GIST_FILE = "usage.json"
@@ -42,9 +49,49 @@ GIST_FILE = "usage.json"
 PAIR_PAGE = os.environ.get("AI_USAGE_PAIR_PAGE", "https://felipemalbergier.github.io/ai_usage_tracker/pair.html")
 HOUR = 3600
 DAY = 24 * HOUR
+# On Windows the scheduled task runs us with pythonw (no console). A console program we start
+# (gh, schtasks) would still open its own console window, which flashes every 5 min. This flag stops that.
+NO_WINDOW = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if sys.platform == "win32" else {}
+
+
+def run_hidden(cmd, timeout):
+    """subprocess.run for helper tools: captured output, no stdin, never a visible window."""
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          stdin=subprocess.DEVNULL, **NO_WINDOW)
 
 
 # ------------------------------------------------------------------ helpers
+
+def private_app_copy(path):
+    """True if path really lives in a Windows app's private storage.
+
+    Programs started by a packaged app (e.g. an agent inside the Claude desktop app) get their
+    %LOCALAPPDATA% writes redirected to ...\\Packages\\<app>\\LocalCache. Task Scheduler can't see those files.
+    """
+    real = os.path.realpath(path).replace("\\", "/").lower()
+    return "/appdata/local/packages/" in real and "/localcache/" in real
+
+
+def link_missing(url):
+    """True only if the server says the page doesn't exist. Being offline is not "missing"."""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "ai-usage-tiles"})
+        with urllib.request.urlopen(req, timeout=10):
+            return False
+    except urllib.error.HTTPError as e:
+        return e.code in (404, 410)
+    except (OSError, ValueError):
+        return False
+
+
+def apk_url():
+    """The APK link docs/pair.html offers: https://<owner>.github.io/<repo>/pair.html -> GitHub release."""
+    parts = PAIR_PAGE.split("/")
+    if len(parts) < 5 or not parts[2].endswith(".github.io"):
+        return None
+    owner, repo = parts[2][:-len(".github.io")], parts[3]
+    return f"https://github.com/{owner}/{repo}/releases/latest/download/ai-usage-tiles.apk"
+
 
 def parse_ts(value):
     """ISO-8601 string or epoch number (s or ms) -> epoch seconds, else None."""
@@ -334,7 +381,39 @@ COLLECTORS = (("claude", claude), ("codex", codex), ("grok", grok))
 
 # ---------------------------------------------------------------------- Gist
 
+def migrate_config():
+    """Windows: move the config from its old place (~/.config) next to the script, once."""
+    if CONFIG_PATH == LEGACY_CONFIG_PATH or os.path.exists(CONFIG_PATH) or not os.path.exists(LEGACY_CONFIG_PATH):
+        return
+    try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        os.replace(LEGACY_CONFIG_PATH, CONFIG_PATH)
+        os.rmdir(os.path.dirname(LEGACY_CONFIG_PATH))  # only if now empty
+    except OSError:
+        pass
+
+
+def run_lock():
+    """At most one collector run at a time, however many schedulers start it. Returns the lock path,
+    or None if another run holds it. A lock older than 10 min is from a crashed run and is taken over."""
+    path = os.path.join(os.path.dirname(CONFIG_PATH), "run.lock")
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    for _ in range(2):
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return path
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) < LOCK_STALE_SECONDS:
+                    return None
+                os.remove(path)
+            except OSError:
+                return None
+    return None
+
+
 def load_config():
+    migrate_config()
     try:
         with open(CONFIG_PATH) as f:
             return json.load(f)
@@ -359,10 +438,10 @@ def github_token(cfg):
         return token
     if shutil.which("gh"):
         try:
-            out = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=15)
+            out = run_hidden(["gh", "auth", "token"], timeout=15)
             if out.returncode == 0 and out.stdout.strip():
                 return out.stdout.strip()
-        except subprocess.SubprocessError:
+        except (OSError, subprocess.SubprocessError):
             pass
     return None
 
@@ -388,6 +467,11 @@ def upload(cfg, token, content):
 
 def show_pairing(gist_id):
     link = f"{PAIR_PAGE}#{gist_id}"
+    if link_missing(PAIR_PAGE):
+        print("\nPair your phone: open the AI Usage Tiles app and paste this Gist ID.")
+        print("(The pairing page isn't online yet, so the one-tap link won't work.)\n")
+        print(f"    Gist ID: {gist_id}\n")
+        return
     print("\nPair your phone: scan this code with the phone camera (it also offers the app download),")
     print("or open the link on the phone, or paste the Gist ID into the app.\n")
     if shutil.which("qrencode"):
@@ -455,11 +539,16 @@ def doctor(cfg):
         results.append((level, name, detail, fix))
 
     now = time.time()
+    claude_estimate = False
 
     # 1. Python
     v = sys.version_info
     add("ok" if v >= (3, 8) else "fail", "Python", f"{v.major}.{v.minor}.{v.micro}",
         "" if v >= (3, 8) else "Install Python 3.8 or newer")
+
+    if private_app_copy(__file__):
+        add("fail", "Install location", "this copy is in an app's private folder, which Task Scheduler can't see",
+            "Run the installer and --doctor from a normal PowerShell window (Start menu), not from inside the app")
 
     # 2. Claude Code
     if not os.path.isdir(CLAUDE_DIR):
@@ -474,12 +563,21 @@ def doctor(cfg):
         if api:
             add("ok", "Claude Code", "exact usage via your Claude Code login: "
                 + ", ".join(w["id"] for w in api["windows"]))
-        elif claude_credentials():
-            add("warn", "Claude Code", "login found but usage API failed or token expired; using log estimate",
-                "Run `claude` once to refresh its login, then run --doctor again")
         else:
-            add("warn", "Claude Code", "no saved login; using log estimate (5h only, approximate)",
-                "Run `claude` and sign in with your Claude Pro/Max account (/login)")
+            claude_estimate = True
+            oauth = claude_credentials()
+            expires = parse_ts(oauth.get("expiresAt")) if oauth else None
+            if not oauth:
+                add("warn", "Claude Code", "no saved login; using log estimate (5h only, approximate)",
+                    "Run `claude auth login` in a normal terminal and sign in with your Claude Pro/Max account. "
+                    "Being signed in to the Claude desktop app is not enough")
+            elif expires and expires < now:
+                add("warn", "Claude Code", "saved login expired; using log estimate (5h only, approximate)",
+                    "Run `claude` in a normal terminal and send one message to refresh it. "
+                    "If that doesn't help, run `claude auth login`")
+            else:
+                add("warn", "Claude Code", "login found but the usage API failed; using log estimate",
+                    "Try again in a few minutes. If it keeps failing, run `claude auth login`")
 
     # 3. Codex
     if not os.path.isdir(os.path.join(CODEX_DIR, "sessions")):
@@ -525,7 +623,9 @@ def doctor(cfg):
             if scopes is None:
                 # Fine-grained tokens (github_pat_...) don't report scopes; only an upload can tell.
                 add("ok" if cfg.get("gist_id") else "warn", "GitHub login",
-                    f"@{login} via {source}: fine-grained token, can't check Gist access before the first upload",
+                    f"@{login} via {source}: fine-grained token, "
+                    + ("see the Gist line for upload status" if cfg.get("gist_id")
+                       else "can't check Gist access before the first upload"),
                     "" if cfg.get("gist_id") else "If setup fails with HTTP 403, give the token Account permissions > "
                     "Gists > Read and write, or run `gh auth login -s gist`")
             elif "gist" in [x.strip() for x in scopes.split(",")]:
@@ -560,8 +660,20 @@ def doctor(cfg):
         except Exception as e:
             add("fail", "Gist", f"{gid} unreadable: {type(e).__name__}", "Run --setup, then --doctor again")
 
-    # 7. Scheduler
+    # 7. Scheduler (exactly one)
     add(*scheduler_status())
+    schedules = collector_schedules()
+    if len(schedules) > 1:
+        add("fail", "Duplicates", f"{len(schedules)} schedules run the collector: {', '.join(schedules)}",
+            "Re-run the installer: it keeps one and removes the others")
+
+    # 8. Phone links (the maintainer publishes these; pairing by Gist ID works without them)
+    if link_missing(PAIR_PAGE):
+        add("warn", "Pairing page", f"not online ({PAIR_PAGE})", "Paste the Gist ID into the app instead")
+    apk = apk_url()
+    if apk and link_missing(apk):
+        add("warn", "App download", "no release published yet",
+            "Use a test build from the repo's Actions page (needs a GitHub login)")
 
     icons = {"ok": "[ok]  ", "warn": "[warn]", "fail": "[FAIL]"}
     print("AI Usage Tiles doctor\n")
@@ -573,23 +685,73 @@ def doctor(cfg):
     if not usable:
         print("\n[FAIL] No AI service is giving usage data yet. Fix at least one of Claude Code / Codex / Grok.")
     failed = any(r[0] == "fail" for r in results) or not usable
-    print("\nResult:", "needs attention" if failed else "all good. Pair your phone with: ai-usage-tiles --pair")
+    if failed:
+        print("\nResult: needs attention")
+    elif claude_estimate:
+        print("\nResult: working, but Claude is only an estimate with no weekly number. "
+              "Apply the Claude Code fix above for exact numbers")
+    else:
+        print("\nResult: all good. Pair your phone with: ai-usage-tiles --pair")
     return 1 if failed else 0
+
+
+def hidden_task_command(task_xml):
+    """True if a Task Scheduler task's XML starts a program that opens no window."""
+    start = task_xml.find("<Command>")
+    end = task_xml.find("</Command>", start)
+    if start < 0 or end < 0:
+        return False
+    exe = os.path.basename(task_xml[start + len("<Command>"):end].strip().strip('"').replace("\\", "/")).lower()
+    return exe in ("pythonw.exe", "pythonw", "wscript.exe", "wscript")
+
+
+def collector_schedules():
+    """Names of every OS schedule that runs the collector. More than one means a duplicate install."""
+    def out(cmd):
+        try:
+            r = run_hidden(cmd, timeout=60)
+            return r.stdout if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    found = []
+    if sys.platform == "win32":
+        import csv
+        import io
+        for row in csv.reader(io.StringIO(out(["schtasks", "/Query", "/FO", "CSV", "/V"]))):
+            line = ",".join(row).lower()
+            if len(row) > 1 and ("ai_usage_collector" in line or "ai-usage-tiles\\run-hidden" in line):
+                name = row[1].lstrip("\\")
+                if name not in found:
+                    found.append(name)
+        return found
+    if sys.platform == "darwin" and os.path.exists(os.path.join(HOME, "Library", "LaunchAgents",
+                                                                  "com.aiusagetiles.collector.plist")):
+        found.append("launchd com.aiusagetiles.collector")
+    if shutil.which("systemctl") and out(["systemctl", "--user", "is-enabled", "ai-usage-tiles.timer"]).strip() == "enabled":
+        found.append("systemd ai-usage-tiles.timer")
+    if shutil.which("crontab"):
+        found += ["cron: " + l.strip() for l in out(["crontab", "-l"]).splitlines()
+                  if "ai-usage-tiles" in l and not l.lstrip().startswith("#")]
+    return found
 
 
 def scheduler_status():
     def run(cmd):
         try:
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            return run_hidden(cmd, timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
 
     fix = "Re-run the installer (see AGENTS.md)"
     if sys.platform == "win32":
-        r = run(["schtasks", "/Query", "/TN", "AI Usage Tiles"])
-        ok = bool(r and r.returncode == 0)
-        return ("ok" if ok else "fail", "Scheduler", "Task Scheduler task 'AI Usage Tiles'" +
-                ("" if ok else " missing"), "" if ok else fix)
+        r = run(["schtasks", "/Query", "/TN", "AI Usage Tiles", "/XML"])
+        if not (r and r.returncode == 0):
+            return ("fail", "Scheduler", "Task Scheduler task 'AI Usage Tiles' missing", fix)
+        if not hidden_task_command(r.stdout):
+            return ("warn", "Scheduler", "Task 'AI Usage Tiles' runs in a visible console window (it flashes every 5 min)",
+                    "Re-run the Windows installer; it sets the task to run hidden with pythonw")
+        return ("ok", "Scheduler", "Task Scheduler task 'AI Usage Tiles' (hidden)", "")
     if sys.platform == "darwin":
         r = run(["launchctl", "list", "com.aiusagetiles.collector"])
         ok = bool(r and r.returncode == 0)
@@ -614,10 +776,24 @@ def main():
             sys.exit("Not set up yet. Run: ai-usage-tiles --setup")
         show_pairing(cfg["gist_id"])
         return
-    payload = json.dumps(collect(cfg), indent=2)
     if "--print" in sys.argv:
-        print(payload)
+        print(json.dumps(collect(cfg), indent=2))
         return
+    lock = run_lock()
+    if not lock:
+        print("Another run is in progress; skipping this one.", file=sys.stderr)
+        return
+    try:
+        upload_and_report(cfg)
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def upload_and_report(cfg):
+    payload = json.dumps(collect(cfg), indent=2)
 
     token = github_token(cfg)
     if not token and "--setup" in sys.argv and interactive():
