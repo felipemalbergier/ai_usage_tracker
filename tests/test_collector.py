@@ -64,6 +64,7 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(c, "interactive", lambda: False),  # never wait for typing (NUL is a "tty" on Windows)
             mock.patch.object(c.getpass, "getpass", side_effect=AssertionError("tests must not prompt")),
             mock.patch.object(c, "windows_credential_blobs", lambda *a: []),  # don't read this PC's real logins
+            mock.patch.object(c, "link_missing", lambda url: False),  # no network
             mock.patch.dict(os.environ, {}, clear=False),
         ]
         for p in self.patches:
@@ -277,6 +278,102 @@ class Upload(Sandbox):
         with self.assertRaises(SystemExit) as e:
             self.run_main("--setup", gh=refuse)
         self.assertIn("gh auth refresh -s gist", str(e.exception.code))
+
+
+class Pairing(Sandbox):
+    def pair(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            c.show_pairing("abc123")
+        return out.getvalue()
+
+    def test_link_shown_when_page_is_online(self):
+        self.assertIn("pair.html#abc123", self.pair())
+
+    def test_dead_link_is_not_offered(self):
+        with mock.patch.object(c, "link_missing", lambda url: True):
+            out = self.pair()
+        self.assertIn("Gist ID: abc123", out)
+        self.assertNotIn("pair.html", out)
+
+    def test_apk_url_follows_the_pairing_page(self):
+        with mock.patch.object(c, "PAIR_PAGE", "https://me.github.io/fork/pair.html"):
+            self.assertEqual(c.apk_url(), "https://github.com/me/fork/releases/latest/download/ai-usage-tiles.apk")
+        with mock.patch.object(c, "PAIR_PAGE", "https://example.com/pair.html"):
+            self.assertIsNone(c.apk_url())
+
+
+class LinkMissing(unittest.TestCase):
+    def check(self, error):
+        with mock.patch.object(c.urllib.request, "urlopen", side_effect=error):
+            return c.link_missing("https://example.com/x")
+
+    def test_only_a_missing_page_counts(self):
+        self.assertTrue(self.check(urllib.error.HTTPError("u", 404, "Not Found", {}, None)))
+        self.assertFalse(self.check(urllib.error.HTTPError("u", 503, "Busy", {}, None)))
+        self.assertFalse(self.check(urllib.error.URLError("offline")))
+
+
+class Doctor(Sandbox):
+    def run_doctor(self, oauth=None, api=None, private=False):
+        os.makedirs(os.path.join(self.home, ".claude"))
+        if oauth:
+            with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+                json.dump({"claudeAiOauth": oauth}, f)
+
+        def http(url, *a, **k):
+            if "anthropic" in url:
+                if api is None:
+                    raise urllib.error.URLError("down")
+                return api
+            usage = json.dumps({"updated": time.time(), "services": []})
+            return {"files": {c.GIST_FILE: {"content": usage}}}
+
+        user = mock.MagicMock()
+        user.__enter__.return_value = mock.Mock(read=lambda: b'{"login": "me"}', headers={"X-OAuth-Scopes": "gist"})
+        out = io.StringIO()
+        with mock.patch.object(c, "http_json", http), \
+                mock.patch.object(c, "github_token", lambda cfg: "tok"), \
+                mock.patch.object(c, "scheduler_status", lambda: ("ok", "Scheduler", "x", "")), \
+                mock.patch.object(c, "private_app_copy", lambda p: private), \
+                mock.patch.object(c.urllib.request, "urlopen", return_value=user), \
+                redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = c.doctor({"gist_id": "abc"})
+        return code, out.getvalue()
+
+    def test_exact_numbers_are_all_good(self):
+        api = {"five_hour": {"utilization": 34, "resets_at": iso(time.time() + H)}}
+        code, out = self.run_doctor({"accessToken": "t"}, api)
+        self.assertEqual(code, 0)
+        self.assertIn("all good", out)
+
+    def test_estimate_is_not_all_good(self):
+        code, out = self.run_doctor()
+        self.assertEqual(code, 0)  # it works, so it must not block the install
+        self.assertNotIn("all good", out)
+        self.assertIn("only an estimate", out)
+        self.assertIn("claude auth login", out)
+
+    def test_expired_login_is_named(self):
+        _, out = self.run_doctor({"accessToken": "t", "expiresAt": (time.time() - 60) * 1000})
+        self.assertIn("saved login expired", out)
+
+    def test_private_app_copy_fails(self):
+        code, out = self.run_doctor(private=True)
+        self.assertEqual(code, 1)
+        self.assertIn("[FAIL] Install location", out)
+
+
+class PrivateAppCopy(unittest.TestCase):
+    def check(self, real):
+        with mock.patch.object(c.os.path, "realpath", return_value=real):
+            return c.private_app_copy("x")
+
+    def test_detects_redirected_folder(self):
+        base = "C:\\Users\\me\\AppData\\Local\\"
+        self.assertTrue(self.check(base + "Packages\\Claude_abc\\LocalCache\\Local\\ai-usage-tiles\\c.py"))
+        self.assertFalse(self.check(base + "ai-usage-tiles\\c.py"))
+        self.assertFalse(self.check("/home/me/.local/share/ai-usage-tiles/c.py"))
 
 
 class NoVisibleWindows(unittest.TestCase):

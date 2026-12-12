@@ -10,6 +10,7 @@ Work through the phases **in order**, tick each item, and tell the user briefly 
 - **No sudo or admin rights** for AI Usage Tiles itself. Package installs can need them; ask first.
 - **Don't edit Claude Code or Codex settings.**
 - **On Windows, nothing may ever pop up.** The scheduled task must run hidden (`pythonw.exe`, or `wscript.exe` with the installer's `run-hidden.vbs`), never `python.exe` or `py.exe`, and never through a visible PowerShell/cmd window. Always use `install.ps1` to create the task; don't create or edit it by hand.
+- **On Windows, install from a normal PowerShell window** (Start menu), not from inside a packaged app such as the Claude desktop app. Windows redirects that app's `%LOCALAPPDATA%` files to a private folder the scheduled task can't see. The installer stops with a message if this happens; then give the user the command to run themselves. Run `--doctor` there too.
 - If a step fails twice, stop, show the exact error, and run `ai-usage-tiles --doctor` (Phase 4).
 
 ---
@@ -17,7 +18,7 @@ Work through the phases **in order**, tick each item, and tell the user briefly 
 ## Phase 1: explain and get a yes
 Tell the user, in 3–4 lines:
 - what will be installed: one script, run every 5 min by the OS scheduler;
-- what leaves the computer: **only** usage %, window lengths, reset times and short error codes, in a secret Gist on *their* GitHub. No prompts, code, tokens or cookies. Anyone with the Gist link can see it, their GitHub username and its update history;
+- what leaves the computer: **only** usage %, window lengths, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes, in a secret Gist on *their* GitHub. No prompts, code, tokens or cookies. Anyone with the Gist link can see it, their GitHub username and its update history;
 - that it's unofficial, and reads Claude Code's login and Codex's logs on this computer;
 - that it can be removed with one command (Phase 8).
 
@@ -67,7 +68,7 @@ Run `ai-usage-tiles --doctor`. On Windows: `py -3 "$env:LOCALAPPDATA\ai-usage-ti
 Also run `ai-usage-tiles --print` and show the user a one-line summary per service, e.g. "Claude: 5h 42% used, 7d 18% used".
 
 ## Phase 5: phone
-1. Run `ai-usage-tiles --pair` and give the user the **link** (and the QR code if shown).
+1. Run `ai-usage-tiles --pair` and give the user the **link** (and the QR code if shown). If it prints only a Gist ID, the pairing page isn't online yet: the user pastes the Gist ID into the app instead. If `--doctor` warns "App download: no release published yet", the user needs a test build from the repo's Actions page; downloading it needs a GitHub login, the app itself doesn't.
 2. Tell them:
    1. On the Android phone, open the link, or scan the QR code with the camera.
    2. Tap **"Don't have the app? Download it"**. Allow "install unknown apps" for the browser when Android asks, then install.
@@ -126,6 +127,8 @@ Then tell them to delete the Gist at https://gist.github.com and uninstall the p
 | Windows: a black console window flashes every 5 min | The task was set up by an older installer or by hand with `python.exe`. Update and re-run the Windows installer (Phase 3); it replaces the task with a hidden one. `--doctor` should then show the Scheduler line as "(hidden)". |
 | Gist "last updated N min ago" | The computer was asleep or off, or the scheduler isn't running. Check the scheduler. |
 | Claude shows `~` numbers | The user should run `claude` once to refresh its login |
+| `claude auth status` says signed in, but `--doctor` says "no saved login" | That terminal belongs to the Claude desktop app, which lends it a temporary login the collector can't use. The user runs `claude auth login` in a normal terminal. An API key doesn't help: it can't see Pro/Max limits. |
+| Windows: "Not installed: this window runs inside an app…" or `[FAIL] Install location` | Run the installer from a PowerShell window opened from the Start menu. |
 | Codex missing | Use Codex once (signed in with ChatGPT) on this computer |
 | Tile says "Open app to set up" | Pair again (Phase 5) |
 | Tile says "⚠ can't read usage" | Run `--doctor` on the PC |

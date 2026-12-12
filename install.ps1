@@ -35,7 +35,8 @@ foreach ($cmd in 'py', 'python') {
     # @(...) keeps an array: in PowerShell 5.1 `if` unwraps @('-3') to a string, and splatting a string passes its characters
     $pre = @(if ($cmd -eq 'py') { '-3' })
     try {
-        $exe = & $cmd @pre -c 'import sys; print(sys.executable)' 2>$null | Select-Object -First 1
+        # No `| Select-Object -First 1` here: it stops the pipeline early and $LASTEXITCODE becomes -1
+        $exe = @(& $cmd @pre -c 'import sys; print(sys.executable)' 2>$null)[0]
         if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe.Trim())) { $py = $exe.Trim(); break }
     } catch { }
 }
@@ -45,6 +46,21 @@ if (-not $py) {
 }
 $pyw = Join-Path (Split-Path $py) 'pythonw.exe'
 if (-not (Test-Path $pyw)) { $pyw = $null }
+
+# Inside a packaged app (e.g. an agent in the Claude desktop app), Windows silently redirects new files in
+# %LOCALAPPDATA% to that app's private folder. Task Scheduler can't see them, so stop before installing there.
+$probeDir = Join-Path $env:LOCALAPPDATA "ai-usage-tiles-probe-$PID"
+New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+try {
+    $probe = Join-Path $probeDir 'probe.txt'
+    'probe' | Set-Content $probe -Encoding ASCII
+    $real = & $py -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' $probe
+} finally { Remove-Item -Recurse -Force $probeDir -ErrorAction SilentlyContinue }
+if ($real -like '*\AppData\Local\Packages\*\LocalCache\*') {
+    Write-Host 'Not installed: this window runs inside an app that keeps its files private, so the background job could not find the script.' -ForegroundColor Yellow
+    Write-Host 'Open PowerShell from the Start menu and run the same install command there.' -ForegroundColor Yellow
+    return
+}
 
 # 2. Install the collector (from this checkout if present, else from GitHub)
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -84,5 +100,6 @@ if ($setupOk) { Say 'Done.' }
 else { Write-Host "Installed, but setup isn't finished: fix the message above, then run:  & '$py' '$Script' --setup" -ForegroundColor Yellow }
 Say "Check everything:  & '$py' '$Script' --doctor"
 Say "Show the pairing link again:  & '$py' '$Script' --pair"
-Say "Uninstall:  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$Repo/$Branch/install.ps1))) -Uninstall"
+if ($local -and (Test-Path $local)) { Say "Uninstall:  powershell -ExecutionPolicy Bypass -File '$PSCommandPath' -Uninstall" }
+else { Say "Uninstall:  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$Repo/$Branch/install.ps1))) -Uninstall" }
 } finally { $ErrorActionPreference = $prevEAP }  # leave the user's shell as it was

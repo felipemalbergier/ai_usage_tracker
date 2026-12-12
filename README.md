@@ -67,6 +67,8 @@ irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/ins
 - Runs it every 5 minutes with your OS's own scheduler, in the background. On Windows it runs hidden, so no window ever pops up.
 - Creates a secret Gist and prints a **pairing link**.
 
+On Windows, run it from a normal PowerShell window (Start menu), not a terminal inside another app such as the Claude desktop app.
+
 It uses no admin rights and doesn't touch your Claude Code or Codex settings.
 
 ### Phone
@@ -87,7 +89,7 @@ It uses no admin rights and doesn't touch your Claude Code or Codex settings.
 - Per-model limits (e.g. Opus-only weekly limits) aren't shown.
 
 ## Privacy
-- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time and short error codes (like `http_403`). No prompts, code, tokens, cookies or file paths.
+- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). No prompts, code, tokens, cookies or file paths.
 - It's a *secret* Gist. It isn't listed anywhere, but anyone who has the Gist ID or link can read it, along with your GitHub username and the Gist's edit history (which shows roughly when your PC was on). Keep the link to yourself.
 - Your GitHub token and the optional Grok cookie stay in a local config file, readable only by you.
 - **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.

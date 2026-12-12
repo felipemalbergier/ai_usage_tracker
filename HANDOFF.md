@@ -52,6 +52,8 @@ Newest last. Don't reverse any of these without asking the owner.
 | D25 | **`ai-usage-tiles --doctor`** checks Python, Claude login and API, Codex logs, Grok, GitHub login and `gist` scope, Gist freshness and the scheduler. Each problem gets a `fix:` line; exit code 1 if anything blocks. | Gives the AI assistant (and the user) a reliable self-test loop |
 | D26 | **The user-facing install prompt** (in the README) tells the agent to fetch `AGENTS.md` from raw.githubusercontent.com and follow every phase | One paste, works in any agent that can fetch URLs and run commands |
 | D27 | **One shared repo `felipemalbergier/ai_usage_tracker`** with two parts: Android tiles (this kit, at the repo root so the one-line install URLs stay short) and a Windows widget in `windows/` (design later). The old macOS status-bar code lives in `archive/macos-statusbar/`. | The owner's decision |
+| D28 | **`--doctor` says "all good" only when Claude numbers are exact.** With a log estimate it says so and still exits 0. It also warns when the pairing page or APK release isn't online, and `--pair` then shows only the Gist ID. | In a real install, "all good" hid a missing Claude login, and the printed link was a 404 |
+| D29 | **The Windows installer refuses to run inside a packaged app** (it checks whether a probe file in `%LOCALAPPDATA%` lands in `Packages\…\LocalCache`). | Task Scheduler can't see files redirected there, so the install would look fine and never run |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
 
 ---
@@ -260,14 +262,14 @@ With only one window (e.g. 7d only), a single, taller bar sits centred.
 
 **Also verified:** `install.sh` install/uninstall on Linux without systemd or cron; setup, pairing and the "no login" and "GitHub refused" messages.
 
+**Verified on a real Windows 11 PC (2026-12-12):** `install.ps1` and the hidden scheduled task (Python 3.12); the Claude usage endpoint with a Pro account (same 5h and 7d numbers as the Claude app); rate limits from Codex CLI 0.163 logs.
+
 **Not verified yet (highest priority)**
-1. **The Android project has never been compiled.** The dev sandbox couldn't download the Android SDK. Run the GitHub Actions build, fix any compile errors, then test on a device: placing tiles, flipping pages, refreshing, no Gist ID, stale data.
-2. Claude OAuth usage endpoint against a real Pro account.
-3. Grok endpoint against the live site (Cloudflare, cookie, current response shape, model names).
-4. Codex log format on a current Codex CLI version.
-5. `install.ps1` on real Windows (never run: no PowerShell in the dev sandbox). Also `install.sh` on macOS (launchd + Keychain) and with systemd.
-6. Pairing page → `intent://` link → app on a real Android phone. Camera QR scan.
-7. Release workflow with signing secrets.
+1. **The Android app on a device.** GitHub Actions builds the debug APK. Still to test: placing tiles, flipping pages, refreshing, no Gist ID, stale data.
+2. Grok endpoint against the live site (Cloudflare, cookie, current response shape, model names).
+3. `install.sh` on macOS (launchd + Keychain) and with systemd.
+4. Pairing page → `intent://` link → app on a real Android phone. Camera QR scan.
+5. Release workflow with signing secrets.
 
 **Open questions for the owner**
 - Later: hosted relay (D16) for users without GitHub, and tool hooks instead of a timer (D19).

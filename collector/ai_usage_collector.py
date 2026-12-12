@@ -55,6 +55,37 @@ def run_hidden(cmd, timeout):
 
 # ------------------------------------------------------------------ helpers
 
+def private_app_copy(path):
+    """True if path really lives in a Windows app's private storage.
+
+    Programs started by a packaged app (e.g. an agent inside the Claude desktop app) get their
+    %LOCALAPPDATA% writes redirected to ...\\Packages\\<app>\\LocalCache. Task Scheduler can't see those files.
+    """
+    real = os.path.realpath(path).replace("\\", "/").lower()
+    return "/appdata/local/packages/" in real and "/localcache/" in real
+
+
+def link_missing(url):
+    """True only if the server says the page doesn't exist. Being offline is not "missing"."""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "ai-usage-tiles"})
+        with urllib.request.urlopen(req, timeout=10):
+            return False
+    except urllib.error.HTTPError as e:
+        return e.code in (404, 410)
+    except (OSError, ValueError):
+        return False
+
+
+def apk_url():
+    """The APK link docs/pair.html offers: https://<owner>.github.io/<repo>/pair.html -> GitHub release."""
+    parts = PAIR_PAGE.split("/")
+    if len(parts) < 5 or not parts[2].endswith(".github.io"):
+        return None
+    owner, repo = parts[2][:-len(".github.io")], parts[3]
+    return f"https://github.com/{owner}/{repo}/releases/latest/download/ai-usage-tiles.apk"
+
+
 def parse_ts(value):
     """ISO-8601 string or epoch number (s or ms) -> epoch seconds, else None."""
     if value in (None, ""):
@@ -397,6 +428,11 @@ def upload(cfg, token, content):
 
 def show_pairing(gist_id):
     link = f"{PAIR_PAGE}#{gist_id}"
+    if link_missing(PAIR_PAGE):
+        print("\nPair your phone: open the AI Usage Tiles app and paste this Gist ID.")
+        print("(The pairing page isn't online yet, so the one-tap link won't work.)\n")
+        print(f"    Gist ID: {gist_id}\n")
+        return
     print("\nPair your phone: scan this code with the phone camera (it also offers the app download),")
     print("or open the link on the phone, or paste the Gist ID into the app.\n")
     if shutil.which("qrencode"):
@@ -464,11 +500,16 @@ def doctor(cfg):
         results.append((level, name, detail, fix))
 
     now = time.time()
+    claude_estimate = False
 
     # 1. Python
     v = sys.version_info
     add("ok" if v >= (3, 8) else "fail", "Python", f"{v.major}.{v.minor}.{v.micro}",
         "" if v >= (3, 8) else "Install Python 3.8 or newer")
+
+    if private_app_copy(__file__):
+        add("fail", "Install location", "this copy is in an app's private folder, which Task Scheduler can't see",
+            "Run the installer and --doctor from a normal PowerShell window (Start menu), not from inside the app")
 
     # 2. Claude Code
     if not os.path.isdir(CLAUDE_DIR):
@@ -483,12 +524,21 @@ def doctor(cfg):
         if api:
             add("ok", "Claude Code", "exact usage via your Claude Code login: "
                 + ", ".join(w["id"] for w in api["windows"]))
-        elif claude_credentials():
-            add("warn", "Claude Code", "login found but usage API failed or token expired; using log estimate",
-                "Run `claude` once to refresh its login, then run --doctor again")
         else:
-            add("warn", "Claude Code", "no saved login; using log estimate (5h only, approximate)",
-                "Run `claude` and sign in with your Claude Pro/Max account (/login)")
+            claude_estimate = True
+            oauth = claude_credentials()
+            expires = parse_ts(oauth.get("expiresAt")) if oauth else None
+            if not oauth:
+                add("warn", "Claude Code", "no saved login; using log estimate (5h only, approximate)",
+                    "Run `claude auth login` in a normal terminal and sign in with your Claude Pro/Max account. "
+                    "Being signed in to the Claude desktop app is not enough")
+            elif expires and expires < now:
+                add("warn", "Claude Code", "saved login expired; using log estimate (5h only, approximate)",
+                    "Run `claude` in a normal terminal and send one message to refresh it. "
+                    "If that doesn't help, run `claude auth login`")
+            else:
+                add("warn", "Claude Code", "login found but the usage API failed; using log estimate",
+                    "Try again in a few minutes. If it keeps failing, run `claude auth login`")
 
     # 3. Codex
     if not os.path.isdir(os.path.join(CODEX_DIR, "sessions")):
@@ -534,7 +584,9 @@ def doctor(cfg):
             if scopes is None:
                 # Fine-grained tokens (github_pat_...) don't report scopes; only an upload can tell.
                 add("ok" if cfg.get("gist_id") else "warn", "GitHub login",
-                    f"@{login} via {source}: fine-grained token, can't check Gist access before the first upload",
+                    f"@{login} via {source}: fine-grained token, "
+                    + ("see the Gist line for upload status" if cfg.get("gist_id")
+                       else "can't check Gist access before the first upload"),
                     "" if cfg.get("gist_id") else "If setup fails with HTTP 403, give the token Account permissions > "
                     "Gists > Read and write, or run `gh auth login -s gist`")
             elif "gist" in [x.strip() for x in scopes.split(",")]:
@@ -572,6 +624,14 @@ def doctor(cfg):
     # 7. Scheduler
     add(*scheduler_status())
 
+    # 8. Phone links (the maintainer publishes these; pairing by Gist ID works without them)
+    if link_missing(PAIR_PAGE):
+        add("warn", "Pairing page", f"not online ({PAIR_PAGE})", "Paste the Gist ID into the app instead")
+    apk = apk_url()
+    if apk and link_missing(apk):
+        add("warn", "App download", "no release published yet",
+            "Use a test build from the repo's Actions page (needs a GitHub login)")
+
     icons = {"ok": "[ok]  ", "warn": "[warn]", "fail": "[FAIL]"}
     print("AI Usage Tiles doctor\n")
     for level, name, detail, fix in results:
@@ -582,7 +642,13 @@ def doctor(cfg):
     if not usable:
         print("\n[FAIL] No AI service is giving usage data yet. Fix at least one of Claude Code / Codex / Grok.")
     failed = any(r[0] == "fail" for r in results) or not usable
-    print("\nResult:", "needs attention" if failed else "all good. Pair your phone with: ai-usage-tiles --pair")
+    if failed:
+        print("\nResult: needs attention")
+    elif claude_estimate:
+        print("\nResult: working, but Claude is only an estimate with no weekly number. "
+              "Apply the Claude Code fix above for exact numbers")
+    else:
+        print("\nResult: all good. Pair your phone with: ai-usage-tiles --pair")
     return 1 if failed else 0
 
 
