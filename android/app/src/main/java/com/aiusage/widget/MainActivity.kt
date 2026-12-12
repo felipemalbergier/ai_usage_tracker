@@ -36,8 +36,13 @@ class MainActivity : Activity() {
 
     private fun handleLink(intent: Intent?) {
         val gist = intent?.data?.getQueryParameter("gist") ?: return
-        input.setText(gist)
-        save(gist)
+        val id = parseGistId(gist) ?: return
+        val current = Store.gistId(this)
+        input.setText(id)
+        // Any web page can open an aiusage:// link. Only the first pairing is automatic; switching
+        // an existing pairing to another Gist needs a tap on Save, so a page can't swap it silently.
+        if (current.isEmpty() || current == id) save(id)
+        else status.text = "A link wants to switch this phone to a different Gist. Tap Save only if you opened it yourself."
     }
 
     private fun save(raw: String) {
