@@ -6,7 +6,7 @@ This file is the single source of truth for the project: what we're building, ev
 
 ## 1. Goal
 
-The owner wants to see at a glance, on their **Android home screen**, how much of each AI subscription's usage limits is left, and whether they're on pace to last until the limit resets.
+The owner wants to see at a glance, on their **Android home screen**, how much of each AI subscription's usage limits is used, and whether they're on pace to last until the limit resets.
 
 **Subscriptions in scope**
 
@@ -55,6 +55,7 @@ Newest last. Don't reverse any of these without asking the owner.
 | D28 | **`--doctor` says "all good" only when Claude numbers are exact.** With a log estimate it says so and still exits 0. It also warns when the pairing page or APK release isn't online, and `--pair` then shows only the Gist ID. | In a real install, "all good" hid a missing Claude login, and the printed link was a 404 |
 | D29 | **The Windows installer refuses to run inside a packaged app** (it checks whether a probe file in `%LOCALAPPDATA%` lands in `Packages\…\LocalCache`). | Task Scheduler can't see files redirected there, so the install would look fine and never run |
 | D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
+| D31 | **The big number on the tile is % used**, not % left | The owner's choice. It matches the bars, which also fill up as usage grows. |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
 
 ---
@@ -211,7 +212,7 @@ A 1×1 home-screen widget, drawn as a 240×240 bitmap in an `ImageView` (`fitCen
 **Page 1: usage** (default)
 ```
 ┌───────────────┐
-│ Claude    65% │  name (brand colour) · % left of the SHORTEST window (~ prefix if estimate)
+│ Claude    35% │  name (brand colour) · % used of the SHORTEST window (~ prefix if estimate)
 │ 5h ▓▓▓░┃░░░░  │  bar fill = used %, colour = pace (D8); white line = % of time passed
 │ 7d ▓▓▓▓┃░░░   │  second bar only if a second window exists
 │   ↻ 2h 24m    │  time to the soonest known reset · "rolling" if none · "⚠ PC offline" if stale

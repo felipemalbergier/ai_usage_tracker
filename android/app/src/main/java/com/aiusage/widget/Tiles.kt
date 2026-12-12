@@ -215,7 +215,7 @@ object Tiles {
         val (bmp, c) = canvas()
         val now = System.currentTimeMillis() / 1000.0
         val first = data?.windows?.firstOrNull()
-        header(c, service, first?.let { (if (it.estimate) "~" else "") + "${100 - it.used}%" } ?: "–")
+        header(c, service, first?.let { (if (it.estimate) "~" else "") + "${it.used}%" } ?: "–")
         if (placeholder(c, data, now)) return bmp
         data!!
 
