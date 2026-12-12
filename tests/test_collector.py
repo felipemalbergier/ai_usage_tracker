@@ -60,6 +60,7 @@ class Sandbox(unittest.TestCase):
             mock.patch.object(c, "CLAUDE_DIR", os.path.join(self.home, ".claude")),
             mock.patch.object(c, "CODEX_DIR", os.path.join(self.home, ".codex")),
             mock.patch.object(c, "CONFIG_PATH", os.path.join(self.home, ".config", "ai-usage-tiles", "config.json")),
+            mock.patch.object(c, "LEGACY_CONFIG_PATH", os.path.join(self.home, ".config", "ai-usage-tiles", "config.json")),
             mock.patch.object(c.shutil, "which", lambda name: None),  # no gh, qrencode, security
             mock.patch.object(c, "interactive", lambda: False),  # never wait for typing (NUL is a "tty" on Windows)
             mock.patch.object(c.getpass, "getpass", side_effect=AssertionError("tests must not prompt")),
@@ -315,6 +316,8 @@ class LinkMissing(unittest.TestCase):
 
 
 class Doctor(Sandbox):
+    schedules = ["AI Usage Tiles"]
+
     def run_doctor(self, oauth=None, api=None, private=False):
         os.makedirs(os.path.join(self.home, ".claude"))
         if oauth:
@@ -335,6 +338,7 @@ class Doctor(Sandbox):
         with mock.patch.object(c, "http_json", http), \
                 mock.patch.object(c, "github_token", lambda cfg: "tok"), \
                 mock.patch.object(c, "scheduler_status", lambda: ("ok", "Scheduler", "x", "")), \
+                mock.patch.object(c, "collector_schedules", lambda: self.schedules), \
                 mock.patch.object(c, "private_app_copy", lambda p: private), \
                 mock.patch.object(c.urllib.request, "urlopen", return_value=user), \
                 redirect_stdout(out), redirect_stderr(io.StringIO()):
@@ -358,10 +362,60 @@ class Doctor(Sandbox):
         _, out = self.run_doctor({"accessToken": "t", "expiresAt": (time.time() - 60) * 1000})
         self.assertIn("saved login expired", out)
 
+    def test_duplicate_schedules_fail(self):
+        self.schedules = ["AI Usage Tiles", "My usage task"]
+        code, out = self.run_doctor()
+        self.assertEqual(code, 1)
+        self.assertIn("[FAIL] Duplicates: 2 schedules", out)
+
     def test_private_app_copy_fails(self):
         code, out = self.run_doctor(private=True)
         self.assertEqual(code, 1)
         self.assertIn("[FAIL] Install location", out)
+
+
+class OneInstall(Sandbox):
+    def test_windows_config_moves_next_to_the_script_once(self):
+        old = os.path.join(self.home, "old", "config.json")
+        new = os.path.join(self.home, "Local", "ai-usage-tiles", "config.json")
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w") as f:
+            json.dump({"gist_id": "abc"}, f)
+        with mock.patch.object(c, "LEGACY_CONFIG_PATH", old), mock.patch.object(c, "CONFIG_PATH", new):
+            self.assertEqual(c.load_config(), {"gist_id": "abc"})
+            self.assertFalse(os.path.exists(old))
+            self.assertEqual(c.load_config(), {"gist_id": "abc"})
+
+    def test_only_one_run_at_a_time(self):
+        first = c.run_lock()
+        self.assertTrue(first)
+        self.assertIsNone(c.run_lock())
+        os.remove(first)
+        self.assertTrue(c.run_lock())
+
+    def test_stale_lock_is_taken_over(self):
+        lock = c.run_lock()
+        old = time.time() - c.LOCK_STALE_SECONDS - 5
+        os.utime(lock, (old, old))
+        self.assertEqual(c.run_lock(), lock)
+
+    def test_locked_run_uploads_nothing(self):
+        c.run_lock()
+        with mock.patch.object(sys, "argv", ["ai-usage-tiles"]), \
+                mock.patch.object(c, "upload_and_report", side_effect=AssertionError("must not upload")), \
+                redirect_stderr(io.StringIO()):
+            c.main()
+
+    def test_windows_task_list_finds_every_copy(self):
+        csv_out = ('"HostName","TaskName","Next Run Time","Status","Logon Mode","Last Run Time","Last Result",'
+                   '"Author","Task To Run"\n'
+                   '"PC","\\AI Usage Tiles","x","Ready","I","x","0","me","C:\\Py\\pythonw.exe C:\\a\\ai_usage_collector.py"\n'
+                   '"PC","\\AI Usage Tiles","x","Ready","I","x","0","me","C:\\Py\\pythonw.exe C:\\a\\ai_usage_collector.py"\n'
+                   '"PC","\\Usage copy","x","Ready","I","x","0","me","wscript.exe C:\\L\\ai-usage-tiles\\run-hidden.vbs"\n'
+                   '"PC","\\Other","x","Ready","I","x","0","me","notepad.exe"\n')
+        with mock.patch.object(c.sys, "platform", "win32"), \
+                mock.patch.object(c, "run_hidden", lambda cmd, timeout: mock.Mock(returncode=0, stdout=csv_out)):
+            self.assertEqual(c.collector_schedules(), ["AI Usage Tiles", "Usage copy"])
 
 
 class PrivateAppCopy(unittest.TestCase):

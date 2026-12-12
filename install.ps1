@@ -18,12 +18,20 @@ $Branch = if ($env:AI_USAGE_BRANCH) { $env:AI_USAGE_BRANCH } else { 'main' }
 $Dir    = Join-Path $env:LOCALAPPDATA 'ai-usage-tiles'
 $Script = Join-Path $Dir 'ai_usage_collector.py'
 $Task   = 'AI Usage Tiles'
-$Conf   = Join-Path $HOME '.config\ai-usage-tiles'
+$Conf   = Join-Path $HOME '.config\ai-usage-tiles'   # old config place; the collector moves it into $Dir
 
 function Say($m) { Write-Host $m -ForegroundColor Cyan }
 
+# Every scheduled task that runs the collector, whatever its name (older or hand-made installs)
+function Get-CollectorTasks {
+    Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
+        (($_.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)" }) -join ' ') -match 'ai_usage_collector|ai-usage-tiles\\run-hidden'
+    }
+}
+
 if ($Uninstall) {
     Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
+    Get-CollectorTasks | ForEach-Object { Unregister-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -Confirm:$false }
     Remove-Item -Recurse -Force $Dir, $Conf -ErrorAction SilentlyContinue
     Say 'Uninstalled. Your Gist is still on GitHub; delete it at https://gist.github.com if you want.'
     return
@@ -37,7 +45,7 @@ foreach ($cmd in 'py', 'python') {
     try {
         # No `| Select-Object -First 1` here: it stops the pipeline early and $LASTEXITCODE becomes -1
         $exe = @(& $cmd @pre -c 'import sys; print(sys.executable)' 2>$null)[0]
-        if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe.Trim())) { $py = $exe.Trim(); break }
+        if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe.Trim())) { $py = $exe.Trim(); $pyCmd = "$cmd $pre".Trim(); break }
     } catch { }
 }
 if (-not $py) {
@@ -88,6 +96,11 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatt
 Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings `
     -Description 'Uploads Claude/Codex/Grok usage numbers to your secret Gist for the AI Usage Tiles phone widget' -Force | Out-Null
 Say 'Scheduled with Task Scheduler (every 5 min, hidden: no window will pop up)'
+# Keep exactly one: remove any other task that runs the collector
+Get-CollectorTasks | Where-Object { -not ($_.TaskName -eq $Task -and $_.TaskPath -eq '\') } | ForEach-Object {
+    Unregister-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -Confirm:$false
+    Say "Removed a duplicate task: $($_.TaskPath)$($_.TaskName)"
+}
 
 # 4. First run: GitHub login, Gist, pairing link
 # PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop'
@@ -97,9 +110,9 @@ $setupOk = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = 'Stop'
 Write-Host ''
 if ($setupOk) { Say 'Done.' }
-else { Write-Host "Installed, but setup isn't finished: fix the message above, then run:  & '$py' '$Script' --setup" -ForegroundColor Yellow }
-Say "Check everything:  & '$py' '$Script' --doctor"
-Say "Show the pairing link again:  & '$py' '$Script' --pair"
+else { Write-Host "Installed, but setup isn't finished: fix the message above, then run:  $pyCmd `"$Script`" --setup" -ForegroundColor Yellow }
+Say "Check everything:  $pyCmd `"$Script`" --doctor"
+Say "Show the pairing link again:  $pyCmd `"$Script`" --pair"
 if ($local -and (Test-Path $local)) { Say "Uninstall:  powershell -ExecutionPolicy Bypass -File '$PSCommandPath' -Uninstall" }
 else { Say "Uninstall:  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$Repo/$Branch/install.ps1))) -Uninstall" }
 } finally { $ErrorActionPreference = $prevEAP }  # leave the user's shell as it was

@@ -54,7 +54,7 @@ The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
 - **Windows:** the scheduled job runs hidden. No console window should ever appear. If one does, re-run the installer.
 
 ### Or run it yourself
-**macOS / Linux**
+**macOS / Linux** (not tested on a real computer yet; Windows 11 is)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/install.sh | bash
 ```
@@ -100,13 +100,21 @@ It uses no admin rights and doesn't touch your Claude Code or Codex settings.
 - **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.
 
 ## Commands
+There's one install per user, always in the same place. Re-running the installer updates it in place and keeps your Gist and phone pairing.
+
+| | Windows | macOS / Linux |
+|---|---|---|
+| Run it as | `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py"` | `~/.local/bin/ai-usage-tiles` |
+| Config | `%LOCALAPPDATA%\ai-usage-tiles\config.json` | `~/.config/ai-usage-tiles/config.json` |
+| Schedule | Task Scheduler task `AI Usage Tiles` | launchd `com.aiusagetiles.collector` (macOS), systemd `ai-usage-tiles.timer` or cron (Linux) |
+
+Add one of these after it:
 ```
-ai-usage-tiles --setup   # (re)connect GitHub and show the pairing link
-ai-usage-tiles --pair    # show the pairing link again
-ai-usage-tiles --print   # see exactly what would be uploaded
-ai-usage-tiles --doctor  # check everything, with a fix for each problem
+--setup   # (re)connect GitHub and show the pairing link
+--pair    # show the pairing link again
+--print   # see exactly what would be uploaded
+--doctor  # check everything, with a fix for each problem
 ```
-On Windows (PowerShell), run them as `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py" --pair` (use `python` if `py` isn't found).
 
 ## For maintainers
 - Forks: set `AI_USAGE_REPO=you/your-fork` when running the installer, or replace `felipemalbergier/ai_usage_tracker` everywhere.

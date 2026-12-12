@@ -11,7 +11,32 @@ Work through the phases **in order**, tick each item, and tell the user briefly 
 - **Don't edit Claude Code or Codex settings.**
 - **On Windows, nothing may ever pop up.** The scheduled task must run hidden (`pythonw.exe`, or `wscript.exe` with the installer's `run-hidden.vbs`), never `python.exe` or `py.exe`, and never through a visible PowerShell/cmd window. Always use `install.ps1` to create the task; don't create or edit it by hand.
 - **On Windows, install from a normal PowerShell window** (Start menu), not from inside a packaged app such as the Claude desktop app. Windows redirects that app's `%LOCALAPPDATA%` files to a private folder the scheduled task can't see. The installer stops with a message if this happens; then give the user the command to run themselves. Run `--doctor` there too.
-- If a step fails twice, stop, show the exact error, and run `ai-usage-tiles --doctor` (Phase 4).
+- If a step fails twice, stop, show the exact error, and run `TILES --doctor` (Phase 4).
+
+---
+
+## Where it lives (always the same, on every computer)
+There is exactly **one** install per user account, always at these places. Never copy the script anywhere else, run it from a download folder, or create a scheduled task, timer or cron line yourself: the installer does all of that, and re-running it **updates in place** (same Gist, same phone pairing).
+
+| | Windows | macOS (not tested yet) | Linux (not tested yet) |
+|---|---|---|---|
+| Collector script | `%LOCALAPPDATA%\ai-usage-tiles\ai_usage_collector.py` | `~/.local/bin/ai-usage-tiles` | `~/.local/bin/ai-usage-tiles` |
+| Config (Gist ID, optional token/cookie) | `%LOCALAPPDATA%\ai-usage-tiles\config.json` | `~/.config/ai-usage-tiles/config.json` | `~/.config/ai-usage-tiles/config.json` |
+| Schedule (every 5 min) | Task Scheduler task `AI Usage Tiles` | launchd `com.aiusagetiles.collector` | systemd user timer `ai-usage-tiles.timer` (cron line if there's no systemd) |
+
+**`TILES`** in this file means the collector command, always run exactly like this:
+- Windows (PowerShell): `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py"` (use `python` instead of `py -3` only if `py` isn't found)
+- macOS / Linux: `~/.local/bin/ai-usage-tiles`
+
+**Before installing, check whether it's already installed:**
+- Windows: `Test-Path "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py"` and `Get-ScheduledTask -TaskName 'AI Usage Tiles'`
+- macOS / Linux: `test -x ~/.local/bin/ai-usage-tiles && echo installed`
+
+If it is, tell the user, run `TILES --doctor`, and update by re-running the installer (Phase 3). Don't uninstall first: that deletes the config with the Gist ID, and the phone would need pairing again.
+
+Only one copy runs at a time: the collector takes a lock, the installer removes any other schedule that runs it, and `--doctor` fails with "Duplicates" if it finds more than one.
+
+**macOS and Linux haven't been tested on a real computer yet** (only Windows 11 has). Tell macOS and Linux users this before installing, and report anything that fails.
 
 ---
 
@@ -34,7 +59,7 @@ Continue only after they agree.
 | 2.4 | **Claude Code is signed in with a Pro/Max plan** (if used) | `~/.claude/.credentials.json` has a `claudeAiOauth` entry (Linux; older Windows versions), a Windows Credential Manager entry with "Claude" in its name (newer Windows versions; `cmdkey /list`), or Keychain item `Claude Code-credentials` (macOS). `--doctor` reports which one it found. | The user runs `claude auth login` (or `claude`, then `/login`) with their Pro/Max account, in their own terminal. Without it, or with an API key, Claude shows only a rough 5h estimate and no weekly limit. Tell the user this plainly. |
 | 2.5 | **Codex is signed in with ChatGPT** (if used) | `codex login status`, if available | Ask the user to run `codex login` |
 | 2.6 | **GitHub account** | Ask the user | Free sign-up at https://github.com/signup |
-| 2.7 | **GitHub login on this computer, with the `gist` scope** | `gh auth status`. The scopes line must include `gist`. A fine-grained token (`github_pat_…`) shows no scopes; it needs **Gists: read and write**, and the first upload in Phase 3 confirms it. | **Option A (preferred):** install the GitHub CLI (macOS `brew install gh`, Windows `winget install GitHub.cli`, Linux https://cli.github.com), then the user runs `gh auth login`. If `gist` is missing, the user runs `gh auth refresh -s gist`. **Option B:** the user creates a classic token with only the `gist` scope at https://github.com/settings/tokens/new?scopes=gist, then opens a **separate terminal window** (not through you) and runs `ai-usage-tiles --setup`, which asks for the token with hidden input. |
+| 2.7 | **GitHub login on this computer, with the `gist` scope** | `gh auth status`. The scopes line must include `gist`. A fine-grained token (`github_pat_…`) shows no scopes; it needs **Gists: read and write**, and the first upload in Phase 3 confirms it. | **Option A (preferred):** install the GitHub CLI (macOS `brew install gh`, Windows `winget install GitHub.cli`, Linux https://cli.github.com), then the user runs `gh auth login`. If `gist` is missing, the user runs `gh auth refresh -s gist`. **Option B:** the user creates a classic token with only the `gist` scope at https://github.com/settings/tokens/new?scopes=gist, then opens a **separate terminal window** (not through you) and runs `TILES --setup`, which asks for the token with hidden input. |
 | 2.8 | *(optional)* **qrencode**, to show a QR code | `qrencode --version` | macOS `brew install qrencode`, Linux `sudo apt install qrencode`. Skip on Windows; the link works without it. |
 
 ## Phase 3: install
@@ -55,10 +80,10 @@ Continue only after they agree.
 
 On Windows, "Scheduled with Task Scheduler (every 5 min, hidden …)" confirms the task runs without a window. Tell the user nothing will flash on screen.
 
-If setup stopped on the GitHub login, fix item 2.7, then run `ai-usage-tiles --setup`. On Windows the command is `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py" --setup` (use `python` instead of `py -3` if `py` isn't found; the installer prints the exact path).
+If setup stopped on the GitHub login, fix item 2.7, then run `TILES --setup`.
 
 ## Phase 4: verify
-Run `ai-usage-tiles --doctor`. On Windows: `py -3 "$env:LOCALAPPDATA\ai-usage-tiles\ai_usage_collector.py" --doctor`.
+Run `TILES --doctor`.
 
 - **Each `[FAIL]` line has a `fix:`.** Apply it, with the user's permission where Rules say so, and re-run until there are no `[FAIL]` lines.
 - **`[warn]` lines** are fine if they're about a tool the user doesn't use.
@@ -66,10 +91,10 @@ Run `ai-usage-tiles --doctor`. On Windows: `py -3 "$env:LOCALAPPDATA\ai-usage-ti
 - **Claude "log estimate" warning** (the result then says "working, but Claude is only an estimate"): the Claude login wasn't found or has expired, so Claude shows only an approximate 5h number and no weekly one. Have the user run `claude auth login` (item 2.4) in a normal terminal, then re-run `--doctor`.
 - **"Pairing page" / "App download" warnings:** the maintainer hasn't published them yet. Pairing still works by pasting the Gist ID (Phase 5).
 
-Also run `ai-usage-tiles --print` and show the user a one-line summary per service, e.g. "Claude: 5h 42% used, 7d 18% used".
+Also run `TILES --print` and show the user a one-line summary per service, e.g. "Claude: 5h 42% used, 7d 18% used".
 
 ## Phase 5: phone
-1. Run `ai-usage-tiles --pair` and give the user the **link** (and the QR code if shown). If it prints only a Gist ID, the pairing page isn't online yet: the user pastes the Gist ID into the app instead. If `--doctor` warns "App download: no release published yet", the user needs a test build from the repo's Actions page; downloading it needs a GitHub login, the app itself doesn't.
+1. Run `TILES --pair` and give the user the **link** (and the QR code if shown). If it prints only a Gist ID, the pairing page isn't online yet: the user pastes the Gist ID into the app instead. If `--doctor` warns "App download: no release published yet", the user needs a test build from the repo's Actions page; downloading it needs a GitHub login, the app itself doesn't.
 2. Tell them:
    1. On the Android phone, open the link, or scan the QR code with the camera.
    2. Tap **"Don't have the app? Download it"**. Allow "install unknown apps" for the browser when Android asks, then install.
@@ -90,7 +115,7 @@ Explain the risks before starting:
 
 If they still want it, the **user** does the following (you never see the cookie):
 1. In a desktop browser, open grok.com while logged in. Open DevTools → Network, reload, click any `grok.com` request, and copy the **Cookie** request header and the **User-Agent**.
-2. Edit `~/.config/ai-usage-tiles/config.json` (Windows: `%USERPROFILE%\.config\ai-usage-tiles\config.json`) and add:
+2. Edit the config file (see "Where it lives") and add:
    ```json
    "grok_cookie": "<paste>", "grok_user_agent": "<paste>"
    ```
@@ -130,6 +155,7 @@ Then tell them to delete the Gist at https://gist.github.com and uninstall the p
 | Claude shows `~` numbers | The user should run `claude` once to refresh its login |
 | `claude auth status` says signed in, but `--doctor` says "no saved login" | That terminal belongs to the Claude desktop app, which lends it a temporary login the collector can't use. The user runs `claude auth login` in a normal terminal. An API key doesn't help: it can't see Pro/Max limits. |
 | Windows: "Not installed: this window runs inside an app…" or `[FAIL] Install location` | Run the installer from a PowerShell window opened from the Start menu. |
+| `[FAIL] Duplicates` | More than one schedule runs the collector (an older install, or one made by hand). Re-run the installer: it keeps one and removes the others. |
 | Codex missing | Use Codex once (signed in with ChatGPT) on this computer |
 | Tile says "Open app to set up" | Pair again (Phase 5) |
 | Tile says "⚠ can't read usage" | Run `--doctor` on the PC |

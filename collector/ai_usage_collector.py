@@ -34,7 +34,14 @@ import urllib.request
 
 SCHEMA_VERSION = 2
 HOME = os.path.expanduser("~")
-CONFIG_PATH = os.path.join(HOME, ".config", "ai-usage-tiles", "config.json")
+# Fixed locations, so every install, update and AI assistant finds the same copy (AGENTS.md, "Where it lives").
+# Windows keeps everything in one folder, next to the script; macOS/Linux use ~/.config.
+LEGACY_CONFIG_PATH = os.path.join(HOME, ".config", "ai-usage-tiles", "config.json")
+if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+    CONFIG_PATH = os.path.join(os.environ["LOCALAPPDATA"], "ai-usage-tiles", "config.json")
+else:
+    CONFIG_PATH = LEGACY_CONFIG_PATH
+LOCK_STALE_SECONDS = 600
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR", os.path.join(HOME, ".claude"))
 CODEX_DIR = os.environ.get("CODEX_HOME", os.path.join(HOME, ".codex"))
 GIST_FILE = "usage.json"
@@ -374,7 +381,39 @@ COLLECTORS = (("claude", claude), ("codex", codex), ("grok", grok))
 
 # ---------------------------------------------------------------------- Gist
 
+def migrate_config():
+    """Windows: move the config from its old place (~/.config) next to the script, once."""
+    if CONFIG_PATH == LEGACY_CONFIG_PATH or os.path.exists(CONFIG_PATH) or not os.path.exists(LEGACY_CONFIG_PATH):
+        return
+    try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        os.replace(LEGACY_CONFIG_PATH, CONFIG_PATH)
+        os.rmdir(os.path.dirname(LEGACY_CONFIG_PATH))  # only if now empty
+    except OSError:
+        pass
+
+
+def run_lock():
+    """At most one collector run at a time, however many schedulers start it. Returns the lock path,
+    or None if another run holds it. A lock older than 10 min is from a crashed run and is taken over."""
+    path = os.path.join(os.path.dirname(CONFIG_PATH), "run.lock")
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    for _ in range(2):
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return path
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) < LOCK_STALE_SECONDS:
+                    return None
+                os.remove(path)
+            except OSError:
+                return None
+    return None
+
+
 def load_config():
+    migrate_config()
     try:
         with open(CONFIG_PATH) as f:
             return json.load(f)
@@ -621,8 +660,12 @@ def doctor(cfg):
         except Exception as e:
             add("fail", "Gist", f"{gid} unreadable: {type(e).__name__}", "Run --setup, then --doctor again")
 
-    # 7. Scheduler
+    # 7. Scheduler (exactly one)
     add(*scheduler_status())
+    schedules = collector_schedules()
+    if len(schedules) > 1:
+        add("fail", "Duplicates", f"{len(schedules)} schedules run the collector: {', '.join(schedules)}",
+            "Re-run the installer: it keeps one and removes the others")
 
     # 8. Phone links (the maintainer publishes these; pairing by Gist ID works without them)
     if link_missing(PAIR_PAGE):
@@ -660,6 +703,37 @@ def hidden_task_command(task_xml):
         return False
     exe = os.path.basename(task_xml[start + len("<Command>"):end].strip().strip('"').replace("\\", "/")).lower()
     return exe in ("pythonw.exe", "pythonw", "wscript.exe", "wscript")
+
+
+def collector_schedules():
+    """Names of every OS schedule that runs the collector. More than one means a duplicate install."""
+    def out(cmd):
+        try:
+            r = run_hidden(cmd, timeout=60)
+            return r.stdout if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    found = []
+    if sys.platform == "win32":
+        import csv
+        import io
+        for row in csv.reader(io.StringIO(out(["schtasks", "/Query", "/FO", "CSV", "/V"]))):
+            line = ",".join(row).lower()
+            if len(row) > 1 and ("ai_usage_collector" in line or "ai-usage-tiles\\run-hidden" in line):
+                name = row[1].lstrip("\\")
+                if name not in found:
+                    found.append(name)
+        return found
+    if sys.platform == "darwin" and os.path.exists(os.path.join(HOME, "Library", "LaunchAgents",
+                                                                  "com.aiusagetiles.collector.plist")):
+        found.append("launchd com.aiusagetiles.collector")
+    if shutil.which("systemctl") and out(["systemctl", "--user", "is-enabled", "ai-usage-tiles.timer"]).strip() == "enabled":
+        found.append("systemd ai-usage-tiles.timer")
+    if shutil.which("crontab"):
+        found += ["cron: " + l.strip() for l in out(["crontab", "-l"]).splitlines()
+                  if "ai-usage-tiles" in l and not l.lstrip().startswith("#")]
+    return found
 
 
 def scheduler_status():
@@ -702,10 +776,24 @@ def main():
             sys.exit("Not set up yet. Run: ai-usage-tiles --setup")
         show_pairing(cfg["gist_id"])
         return
-    payload = json.dumps(collect(cfg), indent=2)
     if "--print" in sys.argv:
-        print(payload)
+        print(json.dumps(collect(cfg), indent=2))
         return
+    lock = run_lock()
+    if not lock:
+        print("Another run is in progress; skipping this one.", file=sys.stderr)
+        return
+    try:
+        upload_and_report(cfg)
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def upload_and_report(cfg):
+    payload = json.dumps(collect(cfg), indent=2)
 
     token = github_token(cfg)
     if not token and "--setup" in sys.argv and interactive():

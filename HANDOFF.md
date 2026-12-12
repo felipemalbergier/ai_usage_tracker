@@ -54,6 +54,7 @@ Newest last. Don't reverse any of these without asking the owner.
 | D27 | **One shared repo `felipemalbergier/ai_usage_tracker`** with two parts: Android tiles (this kit, at the repo root so the one-line install URLs stay short) and a Windows widget in `windows/` (design later). The old macOS status-bar code lives in `archive/macos-statusbar/`. | The owner's decision |
 | D28 | **`--doctor` says "all good" only when Claude numbers are exact.** With a log estimate it says so and still exits 0. It also warns when the pairing page or APK release isn't online, and `--pair` then shows only the Gist ID. | In a real install, "all good" hid a missing Claude login, and the printed link was a 404 |
 | D29 | **The Windows installer refuses to run inside a packaged app** (it checks whether a probe file in `%LOCALAPPDATA%` lands in `Packages\…\LocalCache`). | Task Scheduler can't see files redirected there, so the install would look fine and never run |
+| D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
 
 ---
@@ -100,7 +101,7 @@ archive/macos-statusbar/          # old macOS menu-bar app + Claude Code status 
 | | Linux / macOS | Windows |
 |---|---|---|
 | Collector | `~/.local/bin/ai-usage-tiles` | `%LOCALAPPDATA%\ai-usage-tiles\ai_usage_collector.py` |
-| Config (mode 600: gist_id, optional token/Grok cookie) | `~/.config/ai-usage-tiles/config.json` | `%USERPROFILE%\.config\ai-usage-tiles\config.json` |
+| Config (mode 600: gist_id, optional token/Grok cookie) | `~/.config/ai-usage-tiles/config.json` | `%LOCALAPPDATA%\ai-usage-tiles\config.json` (moved there from `%USERPROFILE%\.config\…` on first run) |
 | Scheduler | systemd user timer `ai-usage-tiles.timer`, launchd `com.aiusagetiles.collector`, or a cron line | Task Scheduler task "AI Usage Tiles" (runs `pythonw`, or `wscript` + `run-hidden.vbs` if pythonw is missing; never a console window. The collector starts `gh`/`schtasks` with `CREATE_NO_WINDOW` so they can't flash a console either) |
 
 ---
