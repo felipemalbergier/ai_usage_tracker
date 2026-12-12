@@ -42,6 +42,15 @@ GIST_FILE = "usage.json"
 PAIR_PAGE = os.environ.get("AI_USAGE_PAIR_PAGE", "https://felipemalbergier.github.io/ai_usage_tracker/pair.html")
 HOUR = 3600
 DAY = 24 * HOUR
+# On Windows the scheduled task runs us with pythonw (no console). A console program we start
+# (gh, schtasks) would still open its own console window, which flashes every 5 min. This flag stops that.
+NO_WINDOW = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if sys.platform == "win32" else {}
+
+
+def run_hidden(cmd, timeout):
+    """subprocess.run for helper tools: captured output, no stdin, never a visible window."""
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          stdin=subprocess.DEVNULL, **NO_WINDOW)
 
 
 # ------------------------------------------------------------------ helpers
@@ -359,10 +368,10 @@ def github_token(cfg):
         return token
     if shutil.which("gh"):
         try:
-            out = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=15)
+            out = run_hidden(["gh", "auth", "token"], timeout=15)
             if out.returncode == 0 and out.stdout.strip():
                 return out.stdout.strip()
-        except subprocess.SubprocessError:
+        except (OSError, subprocess.SubprocessError):
             pass
     return None
 
@@ -577,19 +586,32 @@ def doctor(cfg):
     return 1 if failed else 0
 
 
+def hidden_task_command(task_xml):
+    """True if a Task Scheduler task's XML starts a program that opens no window."""
+    start = task_xml.find("<Command>")
+    end = task_xml.find("</Command>", start)
+    if start < 0 or end < 0:
+        return False
+    exe = os.path.basename(task_xml[start + len("<Command>"):end].strip().strip('"').replace("\\", "/")).lower()
+    return exe in ("pythonw.exe", "pythonw", "wscript.exe", "wscript")
+
+
 def scheduler_status():
     def run(cmd):
         try:
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            return run_hidden(cmd, timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
 
     fix = "Re-run the installer (see AGENTS.md)"
     if sys.platform == "win32":
-        r = run(["schtasks", "/Query", "/TN", "AI Usage Tiles"])
-        ok = bool(r and r.returncode == 0)
-        return ("ok" if ok else "fail", "Scheduler", "Task Scheduler task 'AI Usage Tiles'" +
-                ("" if ok else " missing"), "" if ok else fix)
+        r = run(["schtasks", "/Query", "/TN", "AI Usage Tiles", "/XML"])
+        if not (r and r.returncode == 0):
+            return ("fail", "Scheduler", "Task Scheduler task 'AI Usage Tiles' missing", fix)
+        if not hidden_task_command(r.stdout):
+            return ("warn", "Scheduler", "Task 'AI Usage Tiles' runs in a visible console window (it flashes every 5 min)",
+                    "Re-run the Windows installer; it sets the task to run hidden with pythonw")
+        return ("ok", "Scheduler", "Task Scheduler task 'AI Usage Tiles' (hidden)", "")
     if sys.platform == "darwin":
         r = run(["launchctl", "list", "com.aiusagetiles.collector"])
         ok = bool(r and r.returncode == 0)
