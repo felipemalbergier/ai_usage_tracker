@@ -3,8 +3,14 @@
 # Also outputs a status line for Claude Code's terminal display
 input=$(cat)
 
-# Write full JSON to cache file for the menu bar app
-echo "$input" > /tmp/claude_statusline_data.json
+# Write full JSON to a private per-user cache file for the menu bar app
+# (atomic: temp file in the same dir, then rename)
+umask 077
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/claude-usage"
+mkdir -p -m 700 "$CACHE_DIR" 2>/dev/null && chmod 700 "$CACHE_DIR" 2>/dev/null
+if tmp=$(mktemp "$CACHE_DIR/statusline.json.XXXXXX" 2>/dev/null); then
+  if printf '%s\n' "$input" > "$tmp" && mv -f "$tmp" "$CACHE_DIR/statusline.json"; then :; else rm -f "$tmp"; fi
+fi
 
 # Colors
 DIM_GRAY='\033[2;37m'
@@ -54,6 +60,11 @@ FIVE_H_RESET=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty'
 WEEK_RESET=$(echo "$input"   | jq -r '.rate_limits.seven_day.resets_at // empty')
 CTX=$(echo "$input"   | jq -r '.context_window.used_percentage // empty')
 
+# Epoch timestamps must be plain integers before use in $(( ))
+is_int() { [[ $1 =~ ^[0-9]+$ ]]; }
+is_int "$FIVE_H_RESET" || FIVE_H_RESET=""
+is_int "$WEEK_RESET"   || WEEK_RESET=""
+
 NOW=$(date +%s)
 LIMITS=""
 
@@ -88,7 +99,7 @@ fi
 
 TS=$(date +"%H:%M:%S")
 if [ -n "$LIMITS" ]; then
-  echo -e "${DIM_GRAY}${TS} [${MODEL}]${NC}   ${LIMITS}"
+  printf '%b%s [%s]%b   %b\n' "$DIM_GRAY" "$TS" "$MODEL" "$NC" "$LIMITS"
 else
-  echo -e "${DIM_GRAY}${TS} [${MODEL}]${NC}"
+  printf '%b%s [%s]%b\n' "$DIM_GRAY" "$TS" "$MODEL" "$NC"
 fi

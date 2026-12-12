@@ -4,6 +4,11 @@
 set -e
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$DIR/claude_usage_bar.py"
+umask 077
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/claude-usage"
+mkdir -p -m 700 "$STATE_DIR"; chmod 700 "$STATE_DIR"
+LOG="$STATE_DIR/claude_usage_bar.log"
+PIDFILE="$STATE_DIR/claude_usage_bar.pid"
 
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'; BOLD='\033[1m'
 
@@ -34,17 +39,22 @@ else
 fi
 
 # ── 4. Kill any existing instances ─────────────────────────
+# Only stop the instance this script started (recorded in the pidfile),
+# and only if that PID is still ours and still running this app.
 KILLED=0
-if pgrep -f "claude_usage_bar.py" &>/dev/null; then
-  echo -e "${YELLOW}⚠  Found a running instance — stopping it...${NC}"
-  pids=$(pgrep -f "claude_usage_bar.py" || true)
-  for pid in $pids; do
-    path=$(ps -p "$pid" -o args= 2>/dev/null || true)
-    echo "   Stopping PID $pid  ($path)"
-  done
-  pkill -f "claude_usage_bar.py" || true
-  sleep 1
-  KILLED=1
+if [[ -f "$PIDFILE" ]]; then
+  pid=$(cat "$PIDFILE" 2>/dev/null || true)
+  if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    args=$(ps -p "$pid" -o args= 2>/dev/null || true)
+    if [[ $args == *"$APP"* ]]; then
+      echo -e "${YELLOW}⚠  Found a running instance — stopping it...${NC}"
+      echo "   Stopping PID $pid  ($args)"
+      kill "$pid" 2>/dev/null || true
+      sleep 1
+      KILLED=1
+    fi
+  fi
+  rm -f "$PIDFILE"
 fi
 
 if [[ $KILLED -eq 0 ]]; then
@@ -58,7 +68,8 @@ echo "  Look for ${BOLD}⚡${NC} in your menu bar."
 echo "  Close this window whenever you like — the app keeps running."
 echo ""
 
-nohup python3 "$APP" > /tmp/claude_usage_bar.log 2>&1 &
-echo -e "${BOLD}PID: $!${NC}  •  Logs: /tmp/claude_usage_bar.log"
+nohup python3 "$APP" > "$LOG" 2>&1 &
+echo "$!" > "$PIDFILE"
+echo -e "${BOLD}PID: $!${NC}  •  Logs: $LOG"
 
 sleep 2
