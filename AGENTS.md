@@ -100,7 +100,7 @@ Also run `TILES --print` and show the user a one-line summary per service, e.g. 
    2. Tap **"Don't have the app? Download it"**. Allow "install unknown apps" for the browser when Android asks, then install.
    3. Go back to the link and tap **"Open in the app"**. It pairs automatically. They can also open the app and paste the Gist ID.
    4. Long-press the home screen → **Widgets** → **AI Usage Tiles** → drag Claude, Codex and/or Grok tiles anywhere.
-   5. Tap a tile to flip between usage bars and exact reset times.
+   5. Tap a tile to fetch the latest numbers. Double-tap to flip between usage bars and exact reset times.
 3. Explain the tile in 3 lines:
    - the fill is how much they've used;
    - the white line is how much of the time window has passed;

@@ -16,6 +16,14 @@ android {
     // Release signing comes from CI secrets (see .github/workflows/release.yml).
     // Without them, release builds fall back to the debug key so local builds still work.
     signingConfigs {
+        // Shared, non-secret debug key. Without it every CI run signs with a new random key, and
+        // Android then makes the user uninstall (losing the pairing) to install a newer build.
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             val ks = System.getenv("ANDROID_KEYSTORE_FILE")
             if (ks != null && file(ks).exists()) {
@@ -38,10 +46,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.work:work-testing:2.9.1")
 }
