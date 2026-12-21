@@ -305,9 +305,20 @@ def claude(cfg):
 # --------------------------------------------------------------------- Codex
 
 def codex(cfg):
-    """Latest rate-limit snapshot Codex wrote to its session logs."""
+    """Latest rate-limit snapshot Codex wrote to its session logs.
+
+    Codex can write several snapshots per turn, one per limit bucket ("limit_id"). The
+    "codex" bucket holds the 5h/weekly plan limits; others such as "premium" are often
+    empty (primary/secondary null) and are written a moment later. So only snapshots
+    with numbers count, and the "codex" bucket (or one with no limit_id) wins over others.
+    """
     cutoff = time.time() - 8 * DAY
-    best_ts, best = 0.0, None
+    found = {True: (0.0, None), False: (0.0, None)}  # is the plan bucket? -> (ts, limits)
+
+    def has_numbers(limits):
+        return any(isinstance(limits.get(k), dict) and limits[k].get("used_percent") is not None
+                   for k in ("primary", "secondary"))
+
     for path in glob.glob(os.path.join(CODEX_DIR, "sessions", "**", "*.jsonl"), recursive=True):
         try:
             if os.path.getmtime(path) < cutoff:
@@ -323,10 +334,14 @@ def codex(cfg):
                     payload = d.get("payload") or d.get("msg") or d
                     limits = payload.get("rate_limits")
                     ts = parse_ts(d.get("timestamp")) or os.path.getmtime(path)
-                    if isinstance(limits, dict) and ts >= best_ts:
-                        best_ts, best = ts, limits
+                    if not isinstance(limits, dict) or not has_numbers(limits):
+                        continue
+                    plan = limits.get("limit_id") in (None, "codex")
+                    if ts >= found[plan][0]:
+                        found[plan] = (ts, limits)
         except OSError:
             continue
+    best_ts, best = found[True] if found[True][1] else found[False]
     if not best:
         return None
 

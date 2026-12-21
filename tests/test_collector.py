@@ -175,6 +175,31 @@ class Codex(Sandbox):
         self.assertEqual([(w["id"], w["used_percent"]) for w in s["windows"]], [("5h", 12.5), ("7d", 40)])
         self.assertAlmostEqual(s["windows"][0]["resets_at"], now - 60 + 3600, delta=2)
 
+    def test_empty_premium_bucket_does_not_hide_plan_limits(self):
+        # Real Codex logs: a "codex" snapshot with numbers, then an empty "premium" one 0.5 s later
+        now = time.time()
+        sess = os.path.join(self.home, ".codex", "sessions")
+        write_jsonl(os.path.join(sess, "a.jsonl"), [
+            {"timestamp": iso(now - 1), "payload": {"type": "token_count", "rate_limits": {
+                "limit_id": "codex", "primary": {"used_percent": 99, "window_minutes": 300, "resets_at": now + H},
+                "secondary": {"used_percent": 90, "window_minutes": 10080, "resets_at": now + 5 * D}}}},
+            {"timestamp": iso(now - 0.5), "payload": {"type": "token_count", "rate_limits": {
+                "limit_id": "premium", "primary": None, "secondary": None}}},
+        ])
+        s = c.codex({})
+        self.assertEqual([(w["id"], w["used_percent"]) for w in s["windows"]], [("5h", 99), ("7d", 90)])
+
+    def test_plan_bucket_beats_newer_other_bucket(self):
+        now = time.time()
+        sess = os.path.join(self.home, ".codex", "sessions")
+        write_jsonl(os.path.join(sess, "a.jsonl"), [
+            {"timestamp": iso(now - 60), "payload": {"rate_limits": {
+                "limit_id": "codex", "primary": {"used_percent": 30, "window_minutes": 300}}}},
+            {"timestamp": iso(now), "payload": {"rate_limits": {
+                "limit_id": "premium", "primary": {"used_percent": 5, "window_minutes": 300}}}},
+        ])
+        self.assertEqual(c.codex({})["windows"][0]["used_percent"], 30)
+
     def test_seven_day_only_plan(self):
         sess = os.path.join(self.home, ".codex", "sessions")
         write_jsonl(os.path.join(sess, "a.jsonl"), [{"timestamp": iso(time.time()), "payload": {"rate_limits": {
