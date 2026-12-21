@@ -17,7 +17,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 │ Claude        │   │ Claude      ↻ │
 │ 5h ▓▓▓░┃░░░░  │   │ 5h      15:10 │
 │ 7d ▓▓▓▓┃░░░   │   │      in 2h 24m│
-│   ↻ 2h 24m    │   │ 7d  Thu 09:00 │
+│               │   │ 7d  Thu 09:00 │
 └───────────────┘   └───────────────┘
    page 1: usage       page 2: exact reset times (double-tap to flip)
 ```

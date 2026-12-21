@@ -57,6 +57,7 @@ Newest last. Don't reverse any of these without asking the owner.
 | D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
 | D31 | **Tap refreshes, double tap flips the page** (changes D10). The footer shows "updating…", then how old the PC's upload is ("✓ data 3m old") or what went wrong, for 4 s. Before pairing, a tap opens the app. | The owner wants a tap to update the tile. A tap gets the PC's newest upload, not a live reading. |
 | D32 | **No big percentage on the tile.** An estimate shows as `~` before the window label (`~5h`). | The owner's decision |
+| D34 | **No reset time on page 1.** Reset times are only on page 2, next to their window label. | The owner's decision: the line showed the soonest reset, so Claude's was the 5h one and Codex's the 7d one, and they didn't compare |
 | D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public, so anyone could sign an APK that Android accepts as an update to a debug install. It never signs a release: without the secret key (D22) the release workflow stops. | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
 
@@ -217,7 +218,7 @@ A 1×1 home-screen widget, drawn as a 240×240 bitmap in an `ImageView` (`fitCen
 │ Claude        │  name (brand colour)
 │ 5h ▓▓▓░┃░░░░  │  label (~5h if estimate) · bar fill = used %, colour = pace (D8); white line = % of time passed
 │ 7d ▓▓▓▓┃░░░   │  second bar only if a second window exists
-│   ↻ 2h 24m    │  time to the soonest known reset · "rolling" if none · "⚠ PC offline" if stale
+│               │  empty · "⚠ PC offline" if stale · tap status for a moment (D31)
 └───────────────┘
 ```
 With only one window (e.g. 7d only), a single, taller bar sits centred.

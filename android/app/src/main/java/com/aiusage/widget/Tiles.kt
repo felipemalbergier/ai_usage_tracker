@@ -242,17 +242,12 @@ object Tiles {
         if (data.windows.size == 1) {
             drawBar(c, data.windows[0], 112f, 40f)
         } else {
-            drawBar(c, data.windows[0], 92f, 30f)
-            drawBar(c, data.windows[1], 144f, 30f)
+            drawBar(c, data.windows[0], 94f, 34f)
+            drawBar(c, data.windows[1], 150f, 34f)
         }
 
-        val nextReset = data.windows.mapNotNull { it.resetsAt }.minOrNull()
-        val footer = when {
-            note != null -> note
-            isStale(data, now) -> "⚠ PC offline"
-            nextReset != null -> "↻ ${until(nextReset - now)}"
-            else -> "rolling"
-        }
+        // Empty unless there's something to say; reset times are on page 2.
+        val footer = note ?: if (isStale(data, now)) "⚠ PC offline" else return bmp
         text(c, footer, SIZE / 2, 214f, 25f, if (note != null) Color.WHITE else DIM, align = Paint.Align.CENTER)
         return bmp
     }
