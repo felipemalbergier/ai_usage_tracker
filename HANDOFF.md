@@ -79,6 +79,7 @@ install.sh                        # Linux + macOS installer/uninstaller (curl | 
 install.ps1                       # Windows installer/uninstaller (irm | iex)
 AGENTS.md / CLAUDE.md             # phased install checklist for AI assistants (D24)
 collector/ai_usage_collector.py   # all data sources + Gist upload + pairing; --setup/--pair/--print/--doctor
+collector/ai_usage_statusline.py   # Claude Code status line: saves real 5h/7d Claude numbers to ~/.claude/ai-usage-tiles-limits.json
 docs/pair.html                    # GitHub Pages pairing page (opens app or offers APK)
 android/                          # Gradle project (AGP 8.7.3, Kotlin 2.0.21, minSdk 26, targetSdk 35)
   app/src/main/java/com/aiusage/widget/

@@ -137,6 +137,36 @@ class Claude(Sandbox):
         with mock.patch.object(c, "http_json", return_value=api):
             self.assertEqual([w["id"] for w in c.claude({})["windows"]], ["7d"])
 
+    def write_statusline(self, windows):
+        os.makedirs(os.path.join(self.home, ".claude"), exist_ok=True)
+        with open(os.path.join(self.home, ".claude", c.STATUSLINE_FILE), "w") as f:
+            json.dump({"windows": windows}, f)
+
+    def test_statusline_numbers_used_when_login_expired(self):
+        now = time.time()
+        self.write_statusline({
+            "five_hour": {"used_percentage": 24, "resets_at": now + H, "saved_at": now - 60},
+            "seven_day": {"used_percentage": 19, "resets_at": now + 3 * D, "saved_at": now - 60}})
+        with mock.patch.object(c, "http_json", side_effect=AssertionError("no login: API must not be called")):
+            s = c.claude({})
+        self.assertEqual([(w["id"], w["used_percent"], w["estimate"]) for w in s["windows"]],
+                         [("5h", 24, False), ("7d", 19, False)])
+        check_contract(self, {"version": 2, "updated": 1, "services": [s], "errors": {}})
+
+    def test_old_or_reset_statusline_numbers_are_estimates(self):
+        now = time.time()
+        self.write_statusline({
+            "five_hour": {"used_percentage": 80, "resets_at": now - 60, "saved_at": now - 2 * H},
+            "seven_day": {"used_percentage": 40, "resets_at": now + D, "saved_at": now - 2 * H}})
+        s = c.claude({})
+        self.assertEqual([(w["id"], w["used_percent"], w["estimate"]) for w in s["windows"]],
+                         [("5h", 0, True), ("7d", 40, True)])
+
+    def test_all_windows_reset_falls_back_to_logs(self):
+        now = time.time()
+        self.write_statusline({"five_hour": {"used_percentage": 80, "resets_at": now - 60, "saved_at": now - D}})
+        self.assertIsNone(c.claude_from_statusline())
+
     def test_expired_token_falls_back_to_log_estimate(self):
         now = time.time()
         os.makedirs(os.path.join(self.home, ".claude"))

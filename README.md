@@ -49,7 +49,7 @@ The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
 - gives you the pairing link and guides you through the phone setup
 
 **Good to know before you start:**
-- **Claude:** real 5h and weekly numbers need Claude Code signed in with your Pro/Max account (`claude auth login`, or `/login` inside `claude`). Without it you only get a rough 5h estimate and no weekly number.
+- **Claude:** real 5h and weekly numbers need Claude Code signed in with your Pro/Max account (`claude auth login`, or `/login` inside `claude`). Without it you only get a rough 5h estimate and no weekly number. The installer also adds a Claude Code status line that saves the real 5h and weekly numbers each time Claude Code answers in a terminal, so they stay right even after that login expires. It only runs in interactive terminal sessions (`claude`), not in `claude -p` or the Claude desktop app, so numbers saved over 30 minutes ago show as `~`.
 - **Codex:** numbers come from the rate-limit info Codex records on this computer, so they refresh when you use Codex here. Sign in with ChatGPT (`codex login`).
 - **Windows:** the scheduled job runs hidden. No console window should ever appear. If one does, re-run the installer.
 
@@ -74,7 +74,7 @@ irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/ins
 
 On Windows, run it from a normal PowerShell window (Start menu), not a terminal inside another app such as the Claude desktop app.
 
-It uses no admin rights and doesn't touch your Claude Code or Codex settings.
+It uses no admin rights. The only setting it changes is Claude Code's `statusLine` in `~/.claude/settings.json`; a status line you already had keeps showing.
 
 ### Phone
 1. Open the pairing link on your Android phone, or scan the QR code if you have `qrencode` installed. It offers the APK download and pairs the app in one tap. You can also download [`ai-usage-tiles.apk`](https://github.com/felipemalbergier/ai_usage_tracker/releases/latest/download/ai-usage-tiles.apk) directly and paste the Gist ID into the app.
@@ -84,7 +84,7 @@ It uses no admin rights and doesn't touch your Claude Code or Codex settings.
 
 | Service | How usage is read | Notes |
 |---|---|---|
-| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | If that fails, a `~` estimate from local logs (5h only) |
+| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | The numbers Claude Code's status line last saved (`~` when over 30 min old), then a `~` estimate from local logs (5h only) |
 | Codex (ChatGPT plan, Codex CLI) | Rate-limit info Codex writes to its local session logs | Updates when you use Codex on that computer |
 | Grok (app/website) | **Experimental, off by default.** grok.com's limits endpoint with your browser cookie | See [HANDOFF.md §5.3](HANDOFF.md). May be blocked. |
 

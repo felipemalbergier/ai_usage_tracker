@@ -67,6 +67,19 @@ say "Installed $BIN"
 # 2. Run every 5 minutes, with exactly one scheduler: drop the old ones first
 remove_schedules
 PY="$(command -v python3)"
+
+# Claude Code status line: saves your real 5h/weekly Claude numbers for the collector
+# (works even when Claude Code's saved login has expired). Keeps any status line you already had.
+if [ -d "$HOME/.claude" ]; then
+  SL="$(mktemp)"
+  if [ -n "$HERE" ] && [ -f "$HERE/collector/ai_usage_statusline.py" ]; then
+    cp "$HERE/collector/ai_usage_statusline.py" "$SL"
+  else
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/collector/ai_usage_statusline.py" -o "$SL"
+  fi
+  "$PY" "$SL" --install || say "Couldn't set up the Claude Code status line (optional)"
+  rm -f "$SL"
+fi
 if [ "$OS" = "Darwin" ]; then
   PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
   mkdir -p "$(dirname "$PLIST")"

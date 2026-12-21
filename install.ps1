@@ -80,6 +80,17 @@ $owner, $name = $Repo.Split('/')
     Set-Content $Script -Encoding UTF8 -NoNewline
 Say "Installed $Script"
 
+# 2b. Claude Code status line: saves your real 5h/weekly Claude numbers for the collector
+# (works even when Claude Code's saved login has expired). Keeps any status line you already had.
+if (Test-Path (Join-Path $HOME '.claude')) {
+    $sl = Join-Path $env:TEMP "ai_usage_statusline-$PID.py"
+    $localSl = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'collector\ai_usage_statusline.py' } else { $null }
+    if ($localSl -and (Test-Path $localSl)) { Copy-Item $localSl $sl -Force }
+    else { Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$Repo/$Branch/collector/ai_usage_statusline.py" -OutFile $sl }
+    & $py $sl --install
+    Remove-Item $sl -ErrorAction SilentlyContinue
+}
+
 # 3. Run every 5 minutes, hidden, as the current user.
 # Never point the task at python.exe: it opens a console window that flashes every 5 min.
 # pythonw.exe has no console; if it's missing, a tiny wscript launcher starts python with window style 0 (hidden).

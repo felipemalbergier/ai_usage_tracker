@@ -298,8 +298,38 @@ def claude_from_logs(cfg):
     return make_service("claude", "Claude", "logs", [window])
 
 
+STATUSLINE_FILE = "ai-usage-tiles-limits.json"  # in CLAUDE_DIR, written by ai_usage_statusline.py
+STATUSLINE_FRESH = 30 * 60  # older numbers are shown as an estimate: other sessions may have used more
+
+
+def claude_from_statusline(now=None):
+    """Real 5h/7d numbers that ai_usage_statusline.py saved from Claude Code's status line.
+
+    Claude Code only runs the status line in an interactive terminal session, so between
+    those sessions the numbers can lag usage from the desktop app or claude.ai. A window
+    saved over 30 minutes ago is marked as an estimate; one whose reset time has passed
+    starts again at 0% (also an estimate). None if no window is still running.
+    """
+    now = now or time.time()
+    try:
+        with open(os.path.join(CLAUDE_DIR, STATUSLINE_FILE), encoding="utf-8") as f:
+            saved = json.load(f).get("windows") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    windows, running = [], False
+    for key, seconds in CLAUDE_WINDOWS:
+        w = saved.get(key)
+        if not isinstance(w, dict) or w.get("used_percentage") is None:
+            continue
+        resets = parse_ts(w.get("resets_at"))
+        running = running or bool(resets and resets > now)
+        stale = now - float(w.get("saved_at") or 0) > STATUSLINE_FRESH or not resets or resets <= now
+        windows.append(make_window(seconds, w["used_percentage"], resets, estimate=stale, now=now))
+    return make_service("claude", "Claude", "logs", windows) if running else None
+
+
 def claude(cfg):
-    return claude_from_api() or claude_from_logs(cfg)
+    return claude_from_api() or claude_from_statusline() or claude_from_logs(cfg)
 
 
 # --------------------------------------------------------------------- Codex
@@ -560,9 +590,18 @@ def doctor(cfg):
             api = claude_from_api()
         except Exception:
             pass
+        sl = claude_from_statusline()
         if api:
             add("ok", "Claude Code", "exact usage via your Claude Code login: "
                 + ", ".join(w["id"] for w in api["windows"]))
+        elif sl:
+            fresh = not any(w["estimate"] for w in sl["windows"])
+            add("ok" if fresh else "warn", "Claude Code",
+                "real usage from the Claude Code status line: " + ", ".join(w["id"] for w in sl["windows"])
+                + ("" if fresh else " (last saved over 30 min ago, may be behind)"),
+                "" if fresh else "Use Claude Code in a terminal (`claude`) to refresh it. "
+                "The desktop app and `claude -p` don't run the status line")
+            claude_estimate = not fresh
         else:
             claude_estimate = True
             oauth = claude_credentials()
