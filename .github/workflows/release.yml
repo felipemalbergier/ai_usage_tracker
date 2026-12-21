@@ -1,7 +1,7 @@
 name: Release APK
 
 # Push a tag like v1.0.0 to publish ai-usage-tiles.apk on the Releases page.
-# Optional signing secrets (recommended, so updates install over older versions):
+# Required signing secrets (without them the release stops):
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 on:
   push:
@@ -29,7 +29,8 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           else
-            echo "::warning::No signing secrets: APK is signed with the repo's public debug key. Don't publish it."
+            echo "::error::No signing secrets. Add the ANDROID_* secrets first (HANDOFF.md section 7)."
+            exit 1
           fi
       - name: Build release APK
         working-directory: android

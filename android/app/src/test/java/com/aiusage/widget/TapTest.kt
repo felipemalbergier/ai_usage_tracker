@@ -26,7 +26,7 @@ import java.time.Duration
 @Config(sdk = [28, 34])
 class TapTest {
     private val ctx = ApplicationProvider.getApplicationContext<Application>()
-    private val widget = 7
+    private var widget = 0
 
     @Before
     fun setUp() {
@@ -35,6 +35,8 @@ class TapTest {
             ctx, Configuration.Builder().setExecutor { }.setTaskExecutor { it.run() }.build()
         )
         Store.setGistId(ctx, "0123456789abcdef0123")
+        widget = shadowOf(AppWidgetManager.getInstance(ctx))
+            .createWidget(ClaudeTileProvider::class.java, R.layout.widget_tile)
     }
 
     private fun tap() = ClaudeTileProvider().onReceive(

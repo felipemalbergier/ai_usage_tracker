@@ -57,7 +57,7 @@ Newest last. Don't reverse any of these without asking the owner.
 | D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
 | D31 | **Tap refreshes, double tap flips the page** (changes D10). The footer shows "updating…", then how old the PC's upload is ("✓ data 3m old") or what went wrong, for 4 s. Before pairing, a tap opens the app. | The owner wants a tap to update the tile. A tap gets the PC's newest upload, not a live reading. |
 | D32 | **No big percentage on the tile.** An estimate shows as `~` before the window label (`~5h`). | The owner's decision |
-| D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public and protects nothing; releases still need the secret key (D22). | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
+| D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public, so anyone could sign an APK that Android accepts as an update to a debug install. It never signs a release: without the secret key (D22) the release workflow stops. | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
 
 ---

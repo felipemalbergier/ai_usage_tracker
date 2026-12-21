@@ -14,7 +14,7 @@ android {
         versionName = (System.getenv("APP_VERSION") ?: "1.0.0")
     }
     // Release signing comes from CI secrets (see .github/workflows/release.yml).
-    // Without them, release builds fall back to the debug key so local builds still work.
+    // Without them, a release APK is left unsigned: it must never carry the public debug key.
     signingConfigs {
         // Shared, non-secret debug key. Without it every CI run signs with a new random key, and
         // Android then makes the user uninstall (losing the pairing) to install a newer build.
@@ -38,7 +38,7 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = if (System.getenv("ANDROID_KEYSTORE_FILE") != null)
-                signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+                signingConfigs.getByName("release") else null
         }
     }
 
