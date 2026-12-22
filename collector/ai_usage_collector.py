@@ -7,6 +7,7 @@ The Android tiles read that Gist. Only usage numbers are uploaded, never keys, c
   ai-usage-tiles --pair    # show the phone pairing code again
   ai-usage-tiles --print   # show what would be uploaded, upload nothing
   ai-usage-tiles --doctor  # check every requirement, with a fix for each problem
+  ai-usage-tiles --install-claude-mod <folder>  # add the Claude Code mod that saves real Claude usage
   ai-usage-tiles           # collect + upload (run every 5 min by the installer's timer)
 
 GitHub login, first match wins: config "github_token", env AI_USAGE_GITHUB_TOKEN,
@@ -298,23 +299,39 @@ def claude_from_logs(cfg):
     return make_service("claude", "Claude", "logs", [window])
 
 
-STATUSLINE_FILE = "ai-usage-tiles-limits.json"  # in CLAUDE_DIR, written by ai_usage_statusline.py
-STATUSLINE_FRESH = 30 * 60  # older numbers are shown as an estimate: other sessions may have used more
+SAVED_LIMITS_FILE = "ai-usage-tiles-limits.json"  # in CLAUDE_DIR, written by the Claude Code mod
+SAVED_FRESH = 30 * 60  # older numbers are shown as an estimate: usage elsewhere may have added more
+MOD_FILES = (".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts")
+MOD_DIR_NAME = "ai-usage-tiles-mod"
 
 
-def claude_from_statusline(now=None):
-    """Real 5h/7d numbers that ai_usage_statusline.py saved from Claude Code's status line.
+def read_saved_limits():
+    """The mod writes the file in place, so a read can catch it half written: try again once."""
+    path = os.path.join(CLAUDE_DIR, SAVED_LIMITS_FILE)
+    for attempt in range(2):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f).get("windows") or {}
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, AttributeError):
+            if attempt == 0:
+                time.sleep(0.5)
+    return None
 
-    Claude Code only runs the status line in an interactive terminal session, so between
-    those sessions the numbers can lag usage from the desktop app or claude.ai. A window
-    saved over 30 minutes ago is marked as an estimate; one whose reset time has passed
-    starts again at 0% (also an estimate). None if no window is still running.
+
+def claude_from_mod(now=None):
+    """Real 5h/7d numbers that the AI Usage Tiles mod saved from inside Claude Code.
+
+    The mod (mod/ai-usage-tiles) saves them after each turn in any Claude Code session on
+    this computer: the terminal, the desktop app, `claude -p` and Remote Control. Between
+    sessions the numbers can lag usage elsewhere (claude.ai, the phone), so a window saved
+    over 30 minutes ago is marked as an estimate; one whose reset time has passed starts
+    again at 0% (also an estimate). None if no window is still running.
     """
     now = now or time.time()
-    try:
-        with open(os.path.join(CLAUDE_DIR, STATUSLINE_FILE), encoding="utf-8") as f:
-            saved = json.load(f).get("windows") or {}
-    except (OSError, ValueError, AttributeError):
+    saved = read_saved_limits()
+    if not isinstance(saved, dict):
         return None
     windows, running = [], False
     for key, seconds in CLAUDE_WINDOWS:
@@ -323,13 +340,77 @@ def claude_from_statusline(now=None):
             continue
         resets = parse_ts(w.get("resets_at"))
         running = running or bool(resets and resets > now)
-        stale = now - float(w.get("saved_at") or 0) > STATUSLINE_FRESH or not resets or resets <= now
+        stale = now - float(w.get("saved_at") or 0) > SAVED_FRESH or not resets or resets <= now
         windows.append(make_window(seconds, w["used_percentage"], resets, estimate=stale, now=now))
     return make_service("claude", "Claude", "logs", windows) if running else None
 
 
+def install_claude_mod(src):
+    """Copy the mod from `src` into ~/.claude and have every Claude Code session load it.
+
+    Claude Code loads the folders named in CLAUDE_CODE_PLUGIN_DIRS, read from the `env`
+    block of ~/.claude/settings.json (so desktop app sessions get it too). Other folders
+    already named there are kept. Running it again changes nothing but the mod's files.
+    """
+    dest = os.path.join(CLAUDE_DIR, MOD_DIR_NAME)
+    for rel in MOD_FILES:
+        target = os.path.join(dest, *rel.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(os.path.join(src, *rel.split("/")), target)
+    settings_path = os.path.join(CLAUDE_DIR, "settings.json")
+    try:
+        with open(settings_path, encoding="utf-8") as f:
+            settings = json.load(f)
+    except FileNotFoundError:
+        settings = {}
+    env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
+    entry = "~/.claude/" + MOD_DIR_NAME if CLAUDE_DIR == os.path.join(HOME, ".claude") else dest
+    dirs = [d for d in str(env.get("CLAUDE_CODE_PLUGIN_DIRS") or "").split(os.pathsep) if d]
+    if not any(os.path.normcase(os.path.expanduser(d)).rstrip("\\/") == os.path.normcase(dest) for d in dirs):
+        if os.path.exists(settings_path):
+            shutil.copyfile(settings_path, settings_path + ".before-ai-usage-tiles")
+        env["CLAUDE_CODE_PLUGIN_DIRS"] = os.pathsep.join(dirs + [entry])
+        settings["env"] = env
+        tmp = settings_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2)
+        os.replace(tmp, settings_path)
+    print(f"Claude Code mod installed in {dest}. Sessions you start from now on save your Claude usage.")
+
+
+def uninstall_claude_mod():
+    """Undo install_claude_mod: drop the mod's folder and its CLAUDE_CODE_PLUGIN_DIRS entry."""
+    dest = os.path.join(CLAUDE_DIR, MOD_DIR_NAME)
+    settings_path = os.path.join(CLAUDE_DIR, "settings.json")
+    try:
+        with open(settings_path, encoding="utf-8") as f:
+            settings = json.load(f)
+        env = settings.get("env") or {}
+        dirs = [d for d in str(env.get("CLAUDE_CODE_PLUGIN_DIRS") or "").split(os.pathsep) if d]
+        keep = [d for d in dirs
+                if os.path.normcase(os.path.expanduser(d)).rstrip("\\/") != os.path.normcase(dest)]
+        if keep != dirs:
+            if keep:
+                env["CLAUDE_CODE_PLUGIN_DIRS"] = os.pathsep.join(keep)
+            else:
+                env.pop("CLAUDE_CODE_PLUGIN_DIRS", None)
+            if not env:
+                settings.pop("env", None)
+            tmp = settings_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(settings, f, indent=2)
+            os.replace(tmp, settings_path)
+    except (OSError, ValueError, AttributeError):
+        pass
+    shutil.rmtree(dest, ignore_errors=True)
+    try:
+        os.remove(os.path.join(CLAUDE_DIR, SAVED_LIMITS_FILE))
+    except OSError:
+        pass
+
+
 def claude(cfg):
-    return claude_from_api() or claude_from_statusline() or claude_from_logs(cfg)
+    return claude_from_api() or claude_from_mod() or claude_from_logs(cfg)
 
 
 # --------------------------------------------------------------------- Codex
@@ -590,17 +671,16 @@ def doctor(cfg):
             api = claude_from_api()
         except Exception:
             pass
-        sl = claude_from_statusline()
+        sl = claude_from_mod()
         if api:
             add("ok", "Claude Code", "exact usage via your Claude Code login: "
                 + ", ".join(w["id"] for w in api["windows"]))
         elif sl:
             fresh = not any(w["estimate"] for w in sl["windows"])
             add("ok" if fresh else "warn", "Claude Code",
-                "real usage from the Claude Code status line: " + ", ".join(w["id"] for w in sl["windows"])
+                "real usage saved by the Claude Code mod: " + ", ".join(w["id"] for w in sl["windows"])
                 + ("" if fresh else " (last saved over 30 min ago, may be behind)"),
-                "" if fresh else "Use Claude Code in a terminal (`claude`) to refresh it. "
-                "The desktop app and `claude -p` don't run the status line")
+                "" if fresh else "It refreshes the next time you use Claude Code on this computer")
             claude_estimate = not fresh
         else:
             claude_estimate = True
@@ -617,6 +697,12 @@ def doctor(cfg):
             else:
                 add("warn", "Claude Code", "login found but the usage API failed; using log estimate",
                     "Try again in a few minutes. If it keeps failing, run `claude auth login`")
+
+        if not os.path.isfile(os.path.join(CLAUDE_DIR, MOD_DIR_NAME, "hooks", "register.ts")):
+            add("warn", "Claude Code mod", "not installed: Claude's numbers stop when the saved login expires",
+                "Re-run the installer, which adds it (see README)")
+        else:
+            add("ok", "Claude Code mod", "installed; saves your Claude usage after each Claude Code turn")
 
     # 3. Codex
     if not os.path.isdir(os.path.join(CODEX_DIR, "sessions")):
@@ -810,6 +896,15 @@ def main():
     cfg = load_config()
     if "--doctor" in sys.argv:
         sys.exit(doctor(cfg))
+    if "--install-claude-mod" in sys.argv:
+        args = sys.argv[sys.argv.index("--install-claude-mod") + 1:]
+        if not args:
+            sys.exit("Usage: --install-claude-mod <folder holding the mod's .claude-plugin and hooks>")
+        install_claude_mod(args[0])
+        return
+    if "--uninstall-claude-mod" in sys.argv:
+        uninstall_claude_mod()
+        return
     if "--pair" in sys.argv:
         if not cfg.get("gist_id"):
             sys.exit("Not set up yet. Run: ai-usage-tiles --setup")

@@ -38,7 +38,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 Open Claude Code or Codex on the computer you code on and paste this prompt. That's the whole install.
 
 ```
-Install AI Usage Tiles for me. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order. Use the repo's own installer and collector script; don't write your own. Check each prerequisite and help me fix anything missing, but ask before installing anything. If I use Claude Code, make sure it's signed in with my subscription (I'll run `claude auth login` myself) so I get real 5h and weekly numbers, not just an estimate. If I use Codex, make sure it's signed in with ChatGPT. On Windows the background job must run hidden and never flash a window. Never ask me to paste a token or password into this chat. Then install, run --doctor until it passes, show me what will be uploaded with --print, and walk me through pairing my Android phone.
+Install AI Usage Tiles for me, including its Claude Code mod if I use Claude Code. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order. Use the repo's own installer and collector script; don't write your own. Check each prerequisite and help me fix anything missing, but ask before installing anything. If I use Claude Code, make sure it's signed in with my subscription (I'll run `claude auth login` myself) so I get real 5h and weekly numbers, not just an estimate. If I use Codex, make sure it's signed in with ChatGPT. On Windows the background job must run hidden and never flash a window. Never ask me to paste a token or password into this chat. Then install, run --doctor until it passes, show me what will be uploaded with --print, and walk me through pairing my Android phone.
 ```
 
 The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
@@ -49,7 +49,7 @@ The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
 - gives you the pairing link and guides you through the phone setup
 
 **Good to know before you start:**
-- **Claude:** real 5h and weekly numbers need Claude Code signed in with your Pro/Max account (`claude auth login`, or `/login` inside `claude`). Without it you only get a rough 5h estimate and no weekly number. The installer also adds a Claude Code status line that saves the real 5h and weekly numbers each time Claude Code answers in a terminal, so they stay right even after that login expires. It only runs in interactive terminal sessions (`claude`), not in `claude -p` or the Claude desktop app, so numbers saved over 30 minutes ago show as `~`.
+- **Claude:** real 5h and weekly numbers come from the **AI Usage Tiles mod for Claude Code**, which the installer adds. After each Claude reply it saves your plan's 5h and weekly usage on this computer, in every kind of Claude Code session: the terminal, the Claude desktop app's Code tab, `claude -p` and Remote Control. It needs Claude Code 2.1.287 or newer (2.1.286 in the desktop app); start a new session after installing so it loads. When Claude Code is signed in with your Pro/Max account (`claude auth login`), the collector also reads the exact numbers directly. Without either, you only get a rough 5h estimate and no weekly number.
 - **Codex:** numbers come from the rate-limit info Codex records on this computer, so they refresh when you use Codex here. Sign in with ChatGPT (`codex login`).
 - **Windows:** the scheduled job runs hidden. No console window should ever appear. If one does, re-run the installer.
 
@@ -74,7 +74,7 @@ irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/ins
 
 On Windows, run it from a normal PowerShell window (Start menu), not a terminal inside another app such as the Claude desktop app.
 
-It uses no admin rights. The only setting it changes is Claude Code's `statusLine` in `~/.claude/settings.json`; a status line you already had keeps showing.
+It uses no admin rights. The only Claude Code setting it changes is adding its mod's folder (`~/.claude/ai-usage-tiles-mod`) to `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of `~/.claude/settings.json`; uninstalling removes it again.
 
 ### Phone
 1. Open the pairing link on your Android phone, or scan the QR code if you have `qrencode` installed. It offers the APK download and pairs the app in one tap. You can also download [`ai-usage-tiles.apk`](https://github.com/felipemalbergier/ai_usage_tracker/releases/latest/download/ai-usage-tiles.apk) directly and paste the Gist ID into the app.
@@ -84,7 +84,7 @@ It uses no admin rights. The only setting it changes is Claude Code's `statusLin
 
 | Service | How usage is read | Notes |
 |---|---|---|
-| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | The numbers Claude Code's status line last saved (`~` when over 30 min old), then a `~` estimate from local logs (5h only) |
+| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | The numbers the Claude Code mod last saved (`~` when over 30 min old), then a `~` estimate from local logs (5h only) |
 | Codex (ChatGPT plan, Codex CLI) | Rate-limit info Codex writes to its local session logs | Updates when you use Codex on that computer |
 | Grok (app/website) | **Experimental, off by default.** grok.com's limits endpoint with your browser cookie | See [HANDOFF.md §5.3](HANDOFF.md). May be blocked. |
 

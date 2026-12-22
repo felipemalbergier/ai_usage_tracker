@@ -8,7 +8,7 @@ Work through the phases **in order**, tick each item, and tell the user briefly 
 - **Never ask for, show or paste secrets in the chat.** That covers GitHub tokens, cookies and passwords. When a secret is needed, the user types it into their own terminal. In Claude Code they can prefix a command with `!` to run it themselves.
 - **Ask before installing anything** that isn't AI Usage Tiles itself (Python, GitHub CLI, qrencode). Use the OS's normal package manager.
 - **No sudo or admin rights** for AI Usage Tiles itself. Package installs can need them; ask first.
-- **Don't edit Claude Code or Codex settings.**
+- **Don't edit Claude Code or Codex settings yourself.** The installer's one Claude Code change (adding its mod, Phase 3) is the only exception.
 - **On Windows, nothing may ever pop up.** The scheduled task must run hidden (`pythonw.exe`, or `wscript.exe` with the installer's `run-hidden.vbs`), never `python.exe` or `py.exe`, and never through a visible PowerShell/cmd window. Always use `install.ps1` to create the task; don't create or edit it by hand.
 - **On Windows, install from a normal PowerShell window** (Start menu), not from inside a packaged app such as the Claude desktop app. Windows redirects that app's `%LOCALAPPDATA%` files to a private folder the scheduled task can't see. The installer stops with a message if this happens; then give the user the command to run themselves. Run `--doctor` there too.
 - If a step fails twice, stop, show the exact error, and run `TILES --doctor` (Phase 4).
@@ -42,7 +42,7 @@ Only one copy runs at a time: the collector takes a lock, the installer removes 
 
 ## Phase 1: explain and get a yes
 Tell the user, in 3–4 lines:
-- what will be installed: one script, run every 5 min by the OS scheduler;
+- what will be installed: one script, run every 5 min by the OS scheduler, and, if they use Claude Code, a small Claude Code mod that saves their real Claude 5h and weekly usage after each Claude reply (in the terminal, the desktop app, `claude -p` and Remote Control);
 - what leaves the computer: **only** usage %, window lengths, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes, in a secret Gist on *their* GitHub. No prompts, code, tokens or cookies. Anyone with the Gist link can see it, their GitHub username and its update history;
 - that it's unofficial, and reads Claude Code's login and Codex's logs on this computer;
 - that it can be removed with one command (Phase 8).
@@ -77,6 +77,7 @@ Continue only after they agree.
 - "Scheduled with …"
 - "Found usage for: …"
 - a pairing link and Gist ID.
+- if Claude Code is installed: "Claude Code mod installed in …". Tell the user it loads in Claude Code sessions they start from now on (an open session needs a restart), and needs Claude Code 2.1.287+ (2.1.286+ in the desktop app; `claude --version`, or `/status` there).
 
 On Windows, "Scheduled with Task Scheduler (every 5 min, hidden …)" confirms the task runs without a window. Tell the user nothing will flash on screen.
 
@@ -88,6 +89,7 @@ Run `TILES --doctor`.
 - **Each `[FAIL]` line has a `fix:`.** Apply it, with the user's permission where Rules say so, and re-run until there are no `[FAIL]` lines.
 - **`[warn]` lines** are fine if they're about a tool the user doesn't use.
 - **Windows:** the Scheduler line must say "(hidden)". If it warns about a visible console window, re-run the installer from Phase 3.
+- **"Claude Code mod: not installed"**: re-run the installer (Phase 3). Once the user has sent one message in a new Claude Code session, the Claude line should say "real usage saved by the Claude Code mod".
 - **Claude "log estimate" warning** (the result then says "working, but Claude is only an estimate"): the Claude login wasn't found or has expired, so Claude shows only an approximate 5h number and no weekly one. Have the user run `claude auth login` (item 2.4) in a normal terminal, then re-run `--doctor`.
 - **"Pairing page" / "App download" warnings:** the maintainer hasn't published them yet. Pairing still works by pasting the Gist ID (Phase 5).
 
