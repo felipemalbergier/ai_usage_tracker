@@ -1,6 +1,6 @@
 # AI Usage Tracker
 
-See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have left, at a glance.
+See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have left, and what your OpenRouter API key has spent, at a glance.
 
 | Part | Folder | Status |
 |---|---|---|
@@ -79,7 +79,7 @@ It uses no admin rights. The only Claude Code setting it changes is adding its m
 
 ### Phone
 1. Open the pairing link on your Android phone, or scan the QR code if you have `qrencode` installed. It offers the APK download and pairs the app in one tap. You can also download [`ai-usage-tiles.apk`](https://github.com/felipemalbergier/ai_usage_tracker/releases/latest/download/ai-usage-tiles.apk) directly and paste the Gist ID into the app.
-2. Long-press the home screen → **Widgets** → **AI Usage Tiles** → add Claude, Codex and/or Grok.
+2. Long-press the home screen → **Widgets** → **AI Usage Tiles** → add Claude, Codex, Grok and/or OpenRouter.
 
 ## What's supported
 
@@ -89,15 +89,29 @@ It uses no admin rights. The only Claude Code setting it changes is adding its m
 | Codex (ChatGPT plan, Codex CLI) | Rate-limit info Codex writes to its local session logs | Updates when you use Codex on that computer |
 | Grok (app/website) | **Experimental, off by default.** grok.com's limits endpoint with your browser cookie | See [HANDOFF.md §5.3](HANDOFF.md). May be blocked. |
 
+| OpenRouter (API key) | **Off by default.** OpenRouter's official [key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) | Spending of one key, today and this month (below) |
+
+### OpenRouter
+Run this in your own terminal, then type or paste the key when it asks (the key stays hidden):
+```
+<command from the table below> --openrouter
+```
+It also asks for a monthly budget in US dollars. OpenRouter is pay-as-you-go, so the bars need something to compare with:
+- **With a budget** (yours, or a monthly limit set on the key at OpenRouter): the `mo` bar is this month's spending against the budget, and the `1d` bar is today's spending against an even daily share of it.
+- **With a daily, weekly or lifetime limit on the key:** that period gets a bar, and this month shows as an amount.
+- **With neither:** the tile shows the two dollar amounts instead of bars.
+
+Tap the tile to see the amounts. Days and months follow OpenRouter's clock (UTC). Your account's credit balance isn't shown, because OpenRouter only gives it to management keys. `--remove-openrouter` forgets the key.
+
 **Limits:**
 - Only computers running the collector count. Claude Code on the web and Codex cloud tasks show up late or not at all.
 - Grok usage from your phone isn't tracked.
 - Per-model limits (e.g. Opus-only weekly limits) aren't shown.
 
 ## Privacy
-- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). No prompts, code, tokens, cookies or file paths.
+- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). If you add an OpenRouter key, it also holds the dollars that key has spent and its limit or budget. No prompts, code, tokens, cookies or file paths.
 - It's a *secret* Gist. It isn't listed anywhere, but anyone who has the Gist ID or link can read it, along with your GitHub username and the Gist's edit history (which shows roughly when your PC was on). Keep the link to yourself.
-- Your GitHub token and the optional Grok cookie stay in a local config file, readable only by you.
+- Your GitHub token and the optional Grok cookie and OpenRouter key stay in a local config file, readable only by you.
 - **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.
 
 ## Commands
@@ -115,6 +129,8 @@ Add one of these after it:
 --pair    # show the pairing link again
 --print   # see exactly what would be uploaded
 --doctor  # check everything, with a fix for each problem
+--openrouter         # add or change your OpenRouter key and monthly budget
+--remove-openrouter  # forget the OpenRouter key
 ```
 
 ## For maintainers

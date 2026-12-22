@@ -101,7 +101,7 @@ Also run `TILES --print` and show the user a one-line summary per service, e.g. 
    1. On the Android phone, open the link, or scan the QR code with the camera.
    2. Tap **"Don't have the app? Download it"**. Allow "install unknown apps" for the browser when Android asks, then install.
    3. Go back to the link and tap **"Open in the app"**. It pairs automatically. They can also open the app and paste the Gist ID.
-   4. Long-press the home screen → **Widgets** → **AI Usage Tiles** → drag Claude, Codex and/or Grok tiles anywhere.
+   4. Long-press the home screen → **Widgets** → **AI Usage Tiles** → drag Claude, Codex, Grok and/or OpenRouter tiles anywhere.
    5. Tap a tile to flip between usage bars and exact reset times. Each tap also fetches the latest numbers.
 3. Explain the tile in 3 lines:
    - the fill is how much they've used;
@@ -122,6 +122,11 @@ If they still want it, the **user** does the following (you never see the cookie
    "grok_cookie": "<paste>", "grok_user_agent": "<paste>"
    ```
 3. Run `--doctor`. If Grok fails, suggest removing those two keys.
+
+## Phase 6b: optional OpenRouter (only if the user asks)
+Tell the user that the dollars this key has spent, and the budget, will also be in the secret Gist. The key itself stays on this computer.
+
+The **user** runs `TILES --openrouter` in their own terminal window (never through you, and never paste the key in the chat). It asks for the key with hidden input, then for an optional monthly budget. Then run `TILES --doctor`; the OpenRouter line shows the spending. `TILES --remove-openrouter` undoes it.
 
 ## Phase 7: wrap up
 Tell the user:

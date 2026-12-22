@@ -39,14 +39,18 @@ def check_contract(test, payload):
     test.assertIsInstance(payload["updated"], int)
     test.assertIsInstance(payload["errors"], dict)
     for s in payload["services"]:
-        test.assertIn(s["id"], ("claude", "codex", "grok"))
+        test.assertIn(s["id"], ("claude", "codex", "grok", "openrouter"))
         test.assertIn(s["source"], ("api", "logs", "web"))
         test.assertGreaterEqual(len(s["windows"]), 1)
         secs = [w["seconds"] for w in s["windows"]]
         test.assertEqual(secs, sorted(secs))
         for w in s["windows"]:
-            test.assertEqual(set(w), {"id", "seconds", "used_percent", "resets_at", "estimate"})
-            test.assertTrue(0 <= w["used_percent"] <= 100)
+            money = {"spent_usd", "limit_usd"} if s["id"] == "openrouter" else set()
+            test.assertEqual(set(w), {"id", "seconds", "used_percent", "resets_at", "estimate"} | money)
+            if money and w["limit_usd"] is None:
+                test.assertIsNone(w["used_percent"])
+            else:
+                test.assertTrue(0 <= w["used_percent"] <= 100)
             test.assertTrue(w["resets_at"] is None or isinstance(w["resets_at"], int))
 
 
@@ -266,6 +270,97 @@ class Codex(Sandbox):
         write_jsonl(os.path.join(sess, "a.jsonl"), [{"timestamp": iso(time.time()), "payload": {"rate_limits": {
             "primary": None, "secondary": {"used_percent": 44, "window_minutes": 10080}}}}])
         self.assertEqual([w["id"] for w in c.codex({})["windows"]], ["7d"])
+
+
+class OpenRouter(Sandbox):
+    KEY = "sk-or-v1-SECRET"
+    NOW = 1798020000  # Wed 2026-12-23 10:00 UTC; December has 31 days
+
+    def info(self, **changes):
+        return {"data": {"label": "sk-or-v1-abc...123", "limit": None, "limit_reset": None, "limit_remaining": None,
+                         "usage": 40.0, "usage_daily": 0.5, "usage_weekly": 3.0, "usage_monthly": 6.2,
+                         "byok_usage": 9, "byok_usage_daily": 9, "byok_usage_weekly": 9, "byok_usage_monthly": 9,
+                         "include_byok_in_limit": False, "is_management_key": False, **changes}}
+
+    def read(self, cfg=None, **changes):
+        with mock.patch.object(c, "http_json", return_value=self.info(**changes)) as h, \
+                mock.patch.object(c.time, "time", return_value=self.NOW):
+            s = c.openrouter({"openrouter_key": self.KEY, **(cfg or {})})
+        self.assertEqual(h.call_args.kwargs["headers"]["Authorization"], f"Bearer {self.KEY}")
+        check_contract(self, {"version": 2, "updated": 1, "services": [s], "errors": {}})
+        self.assertNotIn("sk-or", json.dumps(s))
+        return [(w["id"], w["used_percent"], w["spent_usd"], w["limit_usd"]) for w in s["windows"]], s
+
+    def test_off_without_a_key(self):
+        self.assertIsNone(c.openrouter({}))
+
+    def test_no_limit_gives_amounts_only(self):
+        rows, s = self.read()
+        self.assertEqual(rows, [("1d", None, 0.5, None), ("mo", None, 6.2, None)])
+        self.assertEqual([iso(w["resets_at"]) for w in s["windows"]],
+                         ["2026-12-24T00:00:00Z", "2027-01-01T00:00:00Z"])
+
+    def test_own_budget_fills_both_bars_and_beats_the_key_limit(self):
+        rows, _ = self.read({"openrouter_monthly_budget": 31.0}, limit=5, limit_reset="daily")
+        self.assertEqual(rows, [("1d", 50.0, 0.5, 1.0), ("mo", 20.0, 6.2, 31.0)])
+
+    def test_key_limits(self):
+        self.assertEqual(self.read(limit=62, limit_reset="monthly")[0],
+                         [("1d", 25.0, 0.5, 2.0), ("mo", 10.0, 6.2, 62.0)])
+        self.assertEqual(self.read(limit=2, limit_reset="daily")[0],
+                         [("1d", 25.0, 0.5, 2.0), ("mo", None, 6.2, None)])
+        rows, s = self.read(limit=6, limit_reset="weekly")
+        self.assertEqual(rows, [("7d", 50.0, 3.0, 6.0), ("mo", None, 6.2, None)])
+        self.assertEqual(iso(s["windows"][0]["resets_at"]), "2026-12-28T00:00:00Z")  # Monday
+        self.assertEqual(self.read(limit=50, limit_reset=None)[0],
+                         [("all", 80.0, 40.0, 50.0), ("mo", None, 6.2, None)])
+        self.assertEqual(self.read(limit=0, limit_reset=None)[0][0], ("all", 100.0, 40.0, 0.0))
+
+    def test_byok_counts_only_when_the_key_counts_it(self):
+        self.assertEqual(self.read(include_byok_in_limit=True)[0][1], ("mo", None, 15.2, None))
+
+    def test_a_mangled_key_is_never_printed_or_uploaded(self):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            p = c.collect({"openrouter_key": self.KEY + "\nx"})
+        self.assertEqual(p["errors"], {"openrouter": "parse"})
+        self.assertNotIn("SECRET", err.getvalue() + json.dumps(p))
+
+    def setup_with(self, key, budget, http):
+        out = io.StringIO()
+        with mock.patch.object(c, "interactive", lambda: True), mock.patch.object(c, "http_json", http), \
+                mock.patch.object(c.getpass, "getpass", return_value=key), \
+                mock.patch("builtins.input", side_effect=budget), \
+                mock.patch.object(sys, "argv", ["ai-usage-tiles", "--openrouter"]), redirect_stdout(out):
+            c.main()
+        return c.load_config(), out.getvalue()
+
+    def test_setup_saves_key_and_budget_and_can_change_only_the_budget(self):
+        c.save_config({"gist_id": "abc"})
+        ok = lambda *a, **k: self.info()
+        cfg, out = self.setup_with(self.KEY, ["lots", "20"], ok)
+        self.assertEqual(cfg, {"gist_id": "abc", "openrouter_key": self.KEY, "openrouter_monthly_budget": 20.0})
+        self.assertNotIn("SECRET", out)
+        self.assertEqual(self.setup_with("", ["12,50"], ok)[0]["openrouter_monthly_budget"], 12.5)
+        self.assertEqual(self.setup_with("", [""], ok)[0]["openrouter_monthly_budget"], 12.5)
+        self.assertNotIn("openrouter_monthly_budget", self.setup_with("", ["0"], ok)[0])
+        with redirect_stdout(io.StringIO()):
+            c.remove_openrouter()
+        self.assertEqual(c.load_config(), {"gist_id": "abc"})
+
+    def test_rejected_key_changes_nothing(self):
+        c.save_config({"gist_id": "abc"})
+
+        def refuse(*a, **k):
+            raise urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)
+        with self.assertRaises(SystemExit) as e:
+            self.setup_with(self.KEY, [], refuse)
+        self.assertNotIn("SECRET", str(e.exception.code))
+        self.assertEqual(c.load_config(), {"gist_id": "abc"})
+
+    def test_setup_refuses_to_run_without_a_person(self):
+        with self.assertRaises(SystemExit):
+            c.setup_openrouter()
 
 
 class Collect(Sandbox):

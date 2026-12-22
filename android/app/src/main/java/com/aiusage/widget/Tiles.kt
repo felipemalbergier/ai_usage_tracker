@@ -51,11 +51,13 @@ abstract class TileProvider(private val service: String) : AppWidgetProvider() {
 class ClaudeTileProvider : TileProvider("claude")
 class CodexTileProvider : TileProvider("codex")
 class GrokTileProvider : TileProvider("grok")
+class OpenRouterTileProvider : TileProvider("openrouter")
 
 /**
  * Design B ("budget bars"), drawn into a bitmap.
  * Page 1: fill = used, white line = share of the window's time already passed.
  * Page 2: exact local clock time each window resets.
+ * OpenRouter is pay-as-you-go: page 2 shows dollars spent, and page 1 does too when there's no limit to draw a bar for.
  * A tap flips the page and refreshes. Before pairing, a tap opens the app.
  * Works with 1 or 2 windows per service (see HANDOFF.md).
  */
@@ -66,12 +68,14 @@ object Tiles {
         "claude" to ClaudeTileProvider::class.java,
         "codex" to CodexTileProvider::class.java,
         "grok" to GrokTileProvider::class.java,
+        "openrouter" to OpenRouterTileProvider::class.java,
     )
-    private val NAMES = mapOf("claude" to "Claude", "codex" to "Codex", "grok" to "Grok")
+    private val NAMES = mapOf("claude" to "Claude", "codex" to "Codex", "grok" to "Grok", "openrouter" to "OpenRouter")
     private val BRAND = mapOf(
         "claude" to Color.parseColor("#D97757"),
         "codex" to Color.parseColor("#10A37F"),
         "grok" to Color.parseColor("#E7E9EA"),
+        "openrouter" to Color.parseColor("#94A3B8"),
     )
     private val OK = Color.parseColor("#46A758")
     private val WARN = Color.parseColor("#F5C542")
@@ -81,8 +85,12 @@ object Tiles {
     private const val SIZE = 240f
     private const val STALE_SECS = 3 * 3600
 
-    /** used/elapsed are 0–100; elapsed is null when the reset time is unknown (rolling window). */
-    private data class Win(val label: String, val used: Int, val elapsed: Int?, val resetsAt: Double?, val estimate: Boolean)
+    /**
+     * used/elapsed are 0–100; elapsed is null when the reset time is unknown (rolling window).
+     * spent/limit are US dollars, only for pay-as-you-go services; limit is null when there is none.
+     */
+    private data class Win(val label: String, val used: Int, val elapsed: Int?, val resetsAt: Double?, val estimate: Boolean,
+                           val spent: Double? = null, val limit: Double? = null)
 
     private data class Data(val windows: List<Win>, val updated: Double, val error: String?)
 
@@ -138,10 +146,16 @@ object Tiles {
                     val secs = w.optDouble("seconds", 0.0)
                     var resets = if (w.isNull("resets_at")) null else w.optDouble("resets_at")
                     var used = w.optDouble("used_percent", 0.0).roundToInt().coerceIn(0, 100)
-                    if (resets != null && resets <= now) { resets = null; used = 0 } // rolled over since last upload
+                    var spent = if (w.isNull("spent_usd")) null else w.optDouble("spent_usd")
+                    val limit = if (w.isNull("limit_usd")) null else w.optDouble("limit_usd")
+                    if (resets != null && resets <= now) { // rolled over since last upload
+                        resets = null
+                        used = 0
+                        if (spent != null) spent = 0.0
+                    }
                     val elapsed = if (resets != null && secs > 0)
                         (100 - (resets - now) / secs * 100).roundToInt().coerceIn(0, 100) else null
-                    Win(w.optString("id"), used, elapsed, resets, w.optBoolean("estimate"))
+                    Win(w.optString("id"), used, elapsed, resets, w.optBoolean("estimate"), spent, limit)
                 }
         }
         if (wins.size > 2) wins = listOf(wins.first(), wins.last())
@@ -176,6 +190,13 @@ object Tiles {
         }
     }
 
+    /** $0.42, $12.30, $1234: cents only while they fit and matter. */
+    fun dollars(v: Double): String = when {
+        v > 0 && v < 0.01 -> "<$0.01"
+        v < 999.995 -> "$" + String.format(Locale.US, "%.2f", v)
+        else -> "$" + String.format(Locale.US, "%.0f", v)
+    }
+
     private fun clock(ctx: Context, epoch: Double): String {
         val time = if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm a"
         val target = Calendar.getInstance().apply { timeInMillis = (epoch * 1000).toLong() }
@@ -206,7 +227,11 @@ object Tiles {
     }
 
     private fun header(c: Canvas, service: String, right: String = "") {
-        text(c, NAMES.getValue(service), 26f, 62f, 32f, BRAND.getValue(service), bold = true)
+        val name = NAMES.getValue(service)
+        val room = SIZE - 52f - if (right.isEmpty()) 0f else 40f
+        val width = Paint().apply { textSize = 32f; typeface = Typeface.DEFAULT_BOLD }.measureText(name)
+        val size = if (width > room) 32f * room / width else 32f // "OpenRouter" is long
+        text(c, name, 26f, 62f, size, BRAND.getValue(service), bold = true)
         text(c, right, SIZE - 26f, 62f, 32f, Color.WHITE, bold = true, align = Paint.Align.RIGHT)
     }
 
@@ -252,6 +277,10 @@ object Tiles {
         val right = 214f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         text(c, (if (w.estimate) "~" else "") + w.label, 24f, top + h / 2 + 9f, 24f, DIM)
+        if (w.spent != null && w.limit == null) { // no limit, so no honest bar: show the amount
+            text(c, dollars(w.spent), right, top + h / 2 + 11f, 32f, Color.WHITE, bold = true, align = Paint.Align.RIGHT)
+            return
+        }
         p.color = TRACK
         c.drawRoundRect(RectF(left, top, right, top + h), 9f, 9f, p)
         val span = right - left
@@ -266,7 +295,7 @@ object Tiles {
         }
     }
 
-    /** Page 2: exact reset clock time per window. */
+    /** Page 2: exact reset clock time per window, or dollars spent for pay-as-you-go services. */
     private fun drawResets(ctx: Context, service: String, data: Data?, note: String?): Bitmap {
         val (bmp, c) = canvas()
         val now = System.currentTimeMillis() / 1000.0
@@ -280,6 +309,11 @@ object Tiles {
             val y = tops[i]
             text(c, w.label, 24f, y, 24f, DIM)
             val (big, small) = when {
+                w.spent != null -> dollars(w.spent) to when {
+                    w.limit != null -> "of ${dollars(w.limit)}"
+                    w.resetsAt != null -> "resets in ${until(w.resetsAt - now)}"
+                    else -> ""
+                }
                 w.resetsAt != null -> clock(ctx, w.resetsAt) to "in ${until(w.resetsAt - now)}"
                 w.used == 0 -> "not started" to ""
                 else -> "rolling" to "no fixed reset"
