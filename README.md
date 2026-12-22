@@ -88,7 +88,6 @@ It uses no admin rights. The only Claude Code setting it changes is adding its m
 | Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | The numbers the Claude Code mod last saved (`~` when over 30 min old), then a `~` estimate from local logs (5h only) |
 | Codex (ChatGPT plan, Codex CLI) | Rate-limit info Codex writes to its local session logs | Updates when you use Codex on that computer |
 | Grok (app/website) | **Experimental, off by default.** grok.com's limits endpoint with your browser cookie | See [HANDOFF.md §5.3](HANDOFF.md). May be blocked. |
-
 | OpenRouter (API key) | **Off by default.** OpenRouter's official [key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) | Spending of one key, today and this month (below) |
 
 ### OpenRouter
