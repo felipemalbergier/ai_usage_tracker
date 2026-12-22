@@ -27,5 +27,5 @@
 
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="24dp" android:textSize="13sp"
-        android:text="Then long-press your home screen → Widgets → AI Usage → Claude, Codex or Grok usage. Tiles refresh every 15 minutes; tap a tile to refresh it now, double-tap to flip between usage and reset times." />
+        android:text="Then long-press your home screen → Widgets → AI Usage → Claude, Codex or Grok usage. Tiles refresh every 15 minutes; tap a tile to refresh it now and flip between usage and reset times." />
 </LinearLayout>

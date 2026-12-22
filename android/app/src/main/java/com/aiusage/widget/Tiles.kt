@@ -36,13 +36,8 @@ abstract class TileProvider(private val service: String) : AppWidgetProvider() {
         if (intent.action == Tiles.ACTION_TAP) {
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
             if (id == -1) return
-            if (Store.isDoubleTap(ctx, id)) {
-                // The first tap already started the refresh.
-                Store.flipPage(ctx, id)
-                AppWidgetManager.getInstance(ctx).updateAppWidget(id, Tiles.render(ctx, service, javaClass, id))
-            } else {
-                FetchWorker.refreshFromTap(ctx)
-            }
+            Store.flipPage(ctx, id)
+            FetchWorker.refreshFromTap(ctx) // redraws at once, then again with the new data
         }
     }
 
@@ -61,7 +56,7 @@ class GrokTileProvider : TileProvider("grok")
  * Design B ("budget bars"), drawn into a bitmap.
  * Page 1: fill = used, white line = share of the window's time already passed.
  * Page 2: exact local clock time each window resets.
- * A tap refreshes, a double tap flips the page. Before pairing, a tap opens the app.
+ * A tap flips the page and refreshes. Before pairing, a tap opens the app.
  * Works with 1 or 2 windows per service (see HANDOFF.md).
  */
 object Tiles {

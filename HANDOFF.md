@@ -55,7 +55,7 @@ Newest last. Don't reverse any of these without asking the owner.
 | D28 | **`--doctor` says "all good" only when Claude numbers are exact.** With a log estimate it says so and still exits 0. It also warns when the pairing page or APK release isn't online, and `--pair` then shows only the Gist ID. | In a real install, "all good" hid a missing Claude login, and the printed link was a 404 |
 | D29 | **The Windows installer refuses to run inside a packaged app** (it checks whether a probe file in `%LOCALAPPDATA%` lands in `Packages\…\LocalCache`). | Task Scheduler can't see files redirected there, so the install would look fine and never run |
 | D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
-| D31 | **Tap refreshes, double tap flips the page** (changes D10). The footer shows "updating…", then how old the PC's upload is ("✓ data 3m old") or what went wrong, for 4 s. Before pairing, a tap opens the app. | The owner wants a tap to update the tile. A tap gets the PC's newest upload, not a live reading. |
+| D31 | **One tap flips the page and refreshes** (as in D10, now with visible feedback). No double tap. The footer shows "updating…", then how old the PC's upload is ("✓ data 3m old") or what went wrong, for 4 s. Before pairing, a tap opens the app. | The owner's decision; a double tap was tried in PR 8 and rejected. A tap gets the PC's newest upload, not a live reading. |
 | D32 | **No big percentage on the tile.** An estimate shows as `~` before the window label (`~5h`). | The owner's decision |
 | D34 | **No reset time on page 1.** Reset times are only on page 2, next to their window label. | The owner's decision: the line showed the soonest reset, so Claude's was the 5h one and Codex's the 7d one, and they didn't compare |
 | D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public, so anyone could sign an APK that Android accepts as an update to a debug install. It never signs a release: without the secret key (D22) the release workflow stops. | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
@@ -223,7 +223,7 @@ A 1×1 home-screen widget, drawn as a 240×240 bitmap in an `ImageView` (`fitCen
 ```
 With only one window (e.g. 7d only), a single, taller bar sits centred.
 
-**Page 2: reset times** (double-tap to flip, double-tap again to go back)
+**Page 2: reset times** (tap to flip, tap again to go back)
 ```
 ┌───────────────┐
 │ Claude      ↻ │
@@ -237,7 +237,7 @@ With only one window (e.g. 7d only), a single, taller bar sits centred.
 **Placeholders:** "Open app / to set up" (no Gist ID yet), "No data / yet", "⚠ can't / read usage" (the service has an entry in `errors` and no windows).
 
 **Interaction:**
-- Tap refreshes in place, with a short status in the footer; double tap (within 1 s) flips the page (D31).
+- Tap flips the page at once and refreshes, with a short status in the footer (D31).
 - The page is stored per widget instance (`page_<appWidgetId>`).
 - Automatic refresh runs every 15 min.
 

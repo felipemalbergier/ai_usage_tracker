@@ -18,9 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 import java.net.UnknownHostException
-import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -44,23 +42,14 @@ class TapTest {
     )
 
     @Test
-    fun tapRefreshesAndStaysOnThePage() {
+    fun everyTapFlipsThePageAndRefreshes() {
         tap()
-        assertEquals(0, Store.page(ctx, widget))
+        assertEquals(1, Store.page(ctx, widget))
         assertEquals("updating…", Store.note(ctx))
         val work = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(FetchWorker.ONE_TIME).get()
         assertEquals(1, work.count { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING })
-    }
-
-    @Test
-    fun doubleTapFlipsAndSlowTapsDoNot() {
-        tap(); tap()
-        assertEquals(1, Store.page(ctx, widget))
         tap()
-        assertEquals(1, Store.page(ctx, widget)) // a third quick tap starts a new pair
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
-        tap()
-        assertEquals(1, Store.page(ctx, widget))
+        assertEquals(0, Store.page(ctx, widget))
     }
 
     @Test
