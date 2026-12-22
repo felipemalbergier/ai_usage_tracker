@@ -46,5 +46,13 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/tile_grok" />
         </receiver>
+        <receiver android:name=".OpenRouterTileProvider" android:exported="false" android:label="OpenRouter spending">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tile_openrouter" />
+        </receiver>
     </application>
 </manifest>

@@ -7,7 +7,9 @@
 #   - copies one Python script to %LOCALAPPDATA%\ai-usage-tiles
 #   - adds a per-user Task Scheduler task that runs it every 5 min, hidden (no console window)
 #   - runs setup once: finds your GitHub login, creates a secret Gist, shows the phone pairing link
-# No admin rights, no changes to Claude Code or Codex settings.
+#   - adds a Claude Code mod (~/.claude/ai-usage-tiles-mod, named in CLAUDE_CODE_PLUGIN_DIRS in
+#     ~/.claude/settings.json) that saves your real Claude 5h/weekly usage after each turn
+# No admin rights, no changes to Codex settings.
 param([switch]$Uninstall)
 $prevEAP = $ErrorActionPreference
 $ErrorActionPreference = 'Stop'
@@ -30,6 +32,12 @@ function Get-CollectorTasks {
 }
 
 if ($Uninstall) {
+    # Remove the Claude Code mod with the Python the task used (or any on PATH)
+    $taskPy = (Get-CollectorTasks | Select-Object -First 1).Actions | Select-Object -First 1 -ExpandProperty Execute
+    if (-not ($taskPy -and $taskPy -match 'pythonw?\.exe$' -and (Test-Path $taskPy))) {
+        $taskPy = (Get-Command python -ErrorAction SilentlyContinue).Source
+    }
+    if ($taskPy -and (Test-Path $Script)) { & $taskPy $Script --uninstall-claude-mod }
     Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
     Get-CollectorTasks | ForEach-Object { Unregister-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -Confirm:$false }
     Remove-Item -Recurse -Force $Dir, $Conf -ErrorAction SilentlyContinue
@@ -79,6 +87,23 @@ $owner, $name = $Repo.Split('/')
 (Get-Content $Script -Raw) -replace 'https://felipemalbergier\.github\.io/ai_usage_tracker/pair\.html', "https://$owner.github.io/$name/pair.html" |
     Set-Content $Script -Encoding UTF8 -NoNewline
 Say "Installed $Script"
+
+# 2b. Claude Code mod: saves your real 5h/weekly Claude numbers after each Claude Code turn
+# (terminal, desktop app, claude -p, Remote Control), so they stay right after the login expires.
+if (Test-Path (Join-Path $HOME '.claude')) {
+    $localMod = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'mod\ai-usage-tiles' } else { $null }
+    if ($localMod -and (Test-Path $localMod)) { $modSrc = $localMod }
+    else {
+        $modSrc = Join-Path $env:TEMP "ai-usage-tiles-mod-$PID"
+        foreach ($f in '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.ts') {
+            $out = Join-Path $modSrc $f
+            New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
+            Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$Repo/$Branch/mod/ai-usage-tiles/$f" -OutFile $out
+        }
+    }
+    & $py $Script --install-claude-mod $modSrc
+    if ($modSrc -ne $localMod) { Remove-Item -Recurse -Force $modSrc -ErrorAction SilentlyContinue }
+}
 
 # 3. Run every 5 minutes, hidden, as the current user.
 # Never point the task at python.exe: it opens a console window that flashes every 5 min.

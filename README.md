@@ -1,6 +1,6 @@
 # AI Usage Tracker
 
-See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have left, at a glance.
+See how much of your AI coding subscriptions (Claude Code, Codex, Grok) you have left, and what your OpenRouter API key has spent, at a glance.
 
 | Part | Folder | Status |
 |---|---|---|
@@ -14,10 +14,10 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 
 ```
 ┌───────────────┐   ┌───────────────┐
-│ Claude    65% │   │ Claude      ↻ │
+│ Claude        │   │ Claude      ↻ │
 │ 5h ▓▓▓░┃░░░░  │   │ 5h      15:10 │
 │ 7d ▓▓▓▓┃░░░   │   │      in 2h 24m│
-│   ↻ 2h 24m    │   │ 7d  Thu 09:00 │
+│               │   │ 7d  Thu 09:00 │
 └───────────────┘   └───────────────┘
    page 1: usage       page 2: exact reset times (tap to flip)
 ```
@@ -27,6 +27,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
   - 🟢 behind the line: on track to last until reset
   - 🟡 up to 15 points ahead: a bit fast
   - 🔴 more than 15 points ahead: you'll run out before reset
+- **Tap a tile** to flip the page and fetch your computer's latest upload (it uploads every 5 min).
 - Handles 5h + 7d limits, only 7d, or other window lengths.
 - **You own your data.** Numbers go to a secret Gist in *your* GitHub account. There's no server and no account with us.
 
@@ -38,7 +39,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 Open Claude Code or Codex on the computer you code on and paste this prompt. That's the whole install.
 
 ```
-Install AI Usage Tiles for me. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order. Use the repo's own installer and collector script; don't write your own. Check each prerequisite and help me fix anything missing, but ask before installing anything. If I use Claude Code, make sure it's signed in with my subscription (I'll run `claude auth login` myself) so I get real 5h and weekly numbers, not just an estimate. If I use Codex, make sure it's signed in with ChatGPT. On Windows the background job must run hidden and never flash a window. Never ask me to paste a token or password into this chat. Then install, run --doctor until it passes, show me what will be uploaded with --print, and walk me through pairing my Android phone.
+Install AI Usage Tiles for me, including its Claude Code mod if I use Claude Code. Fetch https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/AGENTS.md and follow every phase in order. Use the repo's own installer and collector script; don't write your own. Check each prerequisite and help me fix anything missing, but ask before installing anything. If I use Claude Code, make sure it's signed in with my subscription (I'll run `claude auth login` myself) so I get real 5h and weekly numbers, not just an estimate. If I use Codex, make sure it's signed in with ChatGPT. On Windows the background job must run hidden and never flash a window. Never ask me to paste a token or password into this chat. Then install, run --doctor until it passes, show me what will be uploaded with --print, and walk me through pairing my Android phone.
 ```
 
 The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
@@ -49,7 +50,7 @@ The assistant works through the checklist in [AGENTS.md](AGENTS.md). It:
 - gives you the pairing link and guides you through the phone setup
 
 **Good to know before you start:**
-- **Claude:** real 5h and weekly numbers need Claude Code signed in with your Pro/Max account (`claude auth login`, or `/login` inside `claude`). Without it you only get a rough 5h estimate and no weekly number.
+- **Claude:** real 5h and weekly numbers come from the **AI Usage Tiles mod for Claude Code**, which the installer adds. After each Claude reply it saves your plan's 5h and weekly usage on this computer, in every kind of Claude Code session: the terminal, the Claude desktop app's Code tab, `claude -p` and Remote Control. It needs Claude Code 2.1.287 or newer (2.1.286 in the desktop app); start a new session after installing so it loads. When Claude Code is signed in with your Pro/Max account (`claude auth login`), the collector also reads the exact numbers directly. Without either, you only get a rough 5h estimate and no weekly number.
 - **Codex:** numbers come from the rate-limit info Codex records on this computer, so they refresh when you use Codex here. Sign in with ChatGPT (`codex login`).
 - **Windows:** the scheduled job runs hidden. No console window should ever appear. If one does, re-run the installer.
 
@@ -74,19 +75,31 @@ irm https://raw.githubusercontent.com/felipemalbergier/ai_usage_tracker/main/ins
 
 On Windows, run it from a normal PowerShell window (Start menu), not a terminal inside another app such as the Claude desktop app.
 
-It uses no admin rights and doesn't touch your Claude Code or Codex settings.
+It uses no admin rights. The only Claude Code setting it changes is adding its mod's folder (`~/.claude/ai-usage-tiles-mod`) to `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of `~/.claude/settings.json`; uninstalling removes it again.
 
 ### Phone
 1. Open the pairing link on your Android phone, or scan the QR code if you have `qrencode` installed. It offers the APK download and pairs the app in one tap. You can also download [`ai-usage-tiles.apk`](https://github.com/felipemalbergier/ai_usage_tracker/releases/latest/download/ai-usage-tiles.apk) directly and paste the Gist ID into the app.
-2. Long-press the home screen → **Widgets** → **AI Usage Tiles** → add Claude, Codex and/or Grok.
+2. Long-press the home screen → **Widgets** → **AI Usage Tiles** → add Claude, Codex, Grok and/or OpenRouter.
 
 ## What's supported
 
 | Service | How usage is read | Notes |
 |---|---|---|
-| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | If that fails, a `~` estimate from local logs (5h only) |
+| Claude (Pro/Max, via Claude Code) | Claude Code's own usage endpoint, using your saved Claude Code login | The numbers the Claude Code mod last saved (`~` when over 30 min old), then a `~` estimate from local logs (5h only) |
 | Codex (ChatGPT plan, Codex CLI) | Rate-limit info Codex writes to its local session logs | Updates when you use Codex on that computer |
 | Grok (app/website) | **Experimental, off by default.** grok.com's limits endpoint with your browser cookie | See [HANDOFF.md §5.3](HANDOFF.md). May be blocked. |
+| OpenRouter (API key) | **Off by default.** OpenRouter's official [key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) | Spending of one key, today and this month (below) |
+
+### OpenRouter
+Run this in your own terminal, then type or paste the key when it asks (the key stays hidden):
+```
+<command from the table below> --openrouter
+```
+The tile then shows two dollar amounts: today (`1d`) and this month (`mo`). A tap refreshes them.
+
+It also asks for an optional monthly budget in US dollars. With one, the tile gets bars: this month against the budget, and today against an even daily share of it. A tap then shows the amounts. A spending limit set on the key at OpenRouter isn't shown.
+
+Days and months follow OpenRouter's clock (UTC). Your account's credit balance isn't shown, because OpenRouter only gives it to management keys. `--remove-openrouter` forgets the key.
 
 **Limits:**
 - Only computers running the collector count. Claude Code on the web and Codex cloud tasks show up late or not at all.
@@ -94,9 +107,9 @@ It uses no admin rights and doesn't touch your Claude Code or Codex settings.
 - Per-model limits (e.g. Opus-only weekly limits) aren't shown.
 
 ## Privacy
-- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). No prompts, code, tokens, cookies or file paths.
+- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). If you add an OpenRouter key, it also holds the dollars that key has spent and your budget, if you set one. No prompts, code, tokens, cookies or file paths.
 - It's a *secret* Gist. It isn't listed anywhere, but anyone who has the Gist ID or link can read it, along with your GitHub username and the Gist's edit history (which shows roughly when your PC was on). Keep the link to yourself.
-- Your GitHub token and the optional Grok cookie stay in a local config file, readable only by you.
+- Your GitHub token and the optional Grok cookie and OpenRouter key stay in a local config file, readable only by you.
 - **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.
 
 ## Commands
@@ -114,6 +127,8 @@ Add one of these after it:
 --pair    # show the pairing link again
 --print   # see exactly what would be uploaded
 --doctor  # check everything, with a fix for each problem
+--openrouter         # add or change your OpenRouter key and monthly budget
+--remove-openrouter  # forget the OpenRouter key
 ```
 
 ## For maintainers

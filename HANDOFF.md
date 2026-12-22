@@ -55,7 +55,13 @@ Newest last. Don't reverse any of these without asking the owner.
 | D28 | **`--doctor` says "all good" only when Claude numbers are exact.** With a log estimate it says so and still exits 0. It also warns when the pairing page or APK release isn't online, and `--pair` then shows only the Gist ID. | In a real install, "all good" hid a missing Claude login, and the printed link was a 404 |
 | D29 | **The Windows installer refuses to run inside a packaged app** (it checks whether a probe file in `%LOCALAPPDATA%` lands in `Packages\…\LocalCache`). | Task Scheduler can't see files redirected there, so the install would look fine and never run |
 | D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
-| D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
+| D31 | **One tap flips the page and refreshes** (as in D10, now with visible feedback). No double tap. The footer shows "updating…", then how old the PC's upload is ("✓ data 3m old") or what went wrong, for 4 s. Before pairing, a tap opens the app. | The owner's decision; a double tap was tried in PR 8 and rejected. A tap gets the PC's newest upload, not a live reading. |
+| D32 | **No big percentage on the tile.** An estimate shows as `~` before the window label (`~5h`). | The owner's decision |
+| D34 | **No reset time on page 1.** Reset times are only on page 2, next to their window label. | The owner's decision: the line showed the soonest reset, so Claude's was the 5h one and Codex's the 7d one, and they didn't compare |
+| D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public, so anyone could sign an APK that Android accepts as an update to a debug install. It never signs a release: without the secret key (D22) the release workflow stops. | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
+| D35 | **OpenRouter tile = spending of one API key**, today and this month. It shows only the dollar amounts, on both pages, with no reset times. The key's own limit at OpenRouter is ignored. Only a monthly budget the user sets adds bars (today's uses an even daily share), and then page 2 shows dollars instead of reset times. | It's pay-as-you-go, so there are no 5h/7d windows. Only dollars, no reset text and no bar for the key's limit, is the owner's choice (2026-12-22). |
+| D36 | **The OpenRouter key is typed on the PC only** (`--openrouter`, hidden input) and lives in the config file. Spending in dollars does go to the Gist. | The repo is public and the key can spend money |
+| D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA`, OpenRouter `#94A3B8` | Each service name is drawn in its brand colour |
 
 ---
 
@@ -79,15 +85,16 @@ install.sh                        # Linux + macOS installer/uninstaller (curl | 
 install.ps1                       # Windows installer/uninstaller (irm | iex)
 AGENTS.md / CLAUDE.md             # phased install checklist for AI assistants (D24)
 collector/ai_usage_collector.py   # all data sources + Gist upload + pairing; --setup/--pair/--print/--doctor
+mod/ai-usage-tiles/                # Claude Code mod: saves real 5h/7d Claude numbers to ~/.claude/ai-usage-tiles-limits.json after each turn
 docs/pair.html                    # GitHub Pages pairing page (opens app or offers APK)
 android/                          # Gradle project (AGP 8.7.3, Kotlin 2.0.21, minSdk 26, targetSdk 35)
   app/src/main/java/com/aiusage/widget/
-    Tiles.kt         # TileProvider base + Claude/Codex/Grok providers + all drawing (both pages)
+    Tiles.kt         # TileProvider base + Claude/Codex/Grok/OpenRouter providers + all drawing (both pages)
     FetchWorker.kt   # WorkManager: downloads the Gist, saves it, redraws tiles
     Store.kt         # SharedPreferences: gist id, last JSON, last error, page per tile
     MainActivity.kt  # setup screen; handles aiusage://pair?gist=<id>; accepts ID or gist URL
   app/src/main/res/layout/widget_tile.xml   # single ImageView; the tile is a drawn bitmap
-  app/src/main/res/xml/tile_{claude,codex,grok}.xml   # 1×1 widget metadata
+  app/src/main/res/xml/tile_{claude,codex,grok,openrouter}.xml   # 1×1 widget metadata
   app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml  # adaptive icon (two bars + marker)
 .github/workflows/build-apk.yml   # CI: debug APK + collector compile check on every push/PR
 .github/workflows/release.yml     # tag v* → signed ai-usage-tiles.apk on GitHub Releases
@@ -142,13 +149,14 @@ This is the one central format. Every source is converted to it in the collector
 | Field | Meaning |
 |---|---|
 | `updated` | Epoch seconds when the PC collected the data. The tile shows "⚠ PC offline" when this is more than 3 h old. |
-| `services[].id` | `claude` / `codex` / `grok`. Each tile provider picks its own. A service is missing when it has no data. |
+| `services[].id` | `claude` / `codex` / `grok` / `openrouter`. Each tile provider picks its own. A service is missing when it has no data. |
 | `services[].source` | `api` (exact), `logs` (read from local files), `web` (grok.com) |
 | `windows` | **1 or more**, sorted shortest first. Never assume 5h and 7d are both present. |
 | `windows[].id` | Label made from `seconds`: `5h`, `7d`, `2h`, … |
-| `used_percent` | 0–100, clamped |
+| `used_percent` | 0–100, clamped. `null` for an OpenRouter window without a limit. |
+| `spent_usd`, `limit_usd` | OpenRouter windows only: dollars spent, and the budget (`null` if none). Window ids there are `1d` and `mo`. |
 | `resets_at` | Epoch seconds, or **`null`** when unknown (rolling window, or no active window). The collector already zeroes windows whose reset has passed, and so does the app, because data can be up to 3 h old. |
-| `estimate` | `true` when the number is a guess (Claude log fallback). Shown with a `~` prefix. |
+| `estimate` | `true` when the number is a guess (Claude log fallback). Shown as `~` before the window label. |
 | `errors` | Per-service short error code (`http_403`, `network`, `parse`, `file`, or the exception type). Full text stays in the PC log, so no local paths are uploaded. One failing source never blocks the others. |
 
 **Rules both sides implement**
@@ -195,7 +203,13 @@ This is the one central format. Every source is converted to it in the collector
 - xAI said in its FAQ that paid-user limits were moving to a "simpler, more flexible system" (June 2026), so the response shape may differ now.
 - **More robust alternative (not built):** a small browser userscript/extension on grok.com that calls the endpoint from inside the logged-in page and POSTs the result to the collector or the Gist. It avoids Cloudflare and copying cookies.
 
-### 5.4 Adding a new service
+### 5.4 OpenRouter (API key), status: tested against the documented response, not yet with a real key
+- `GET https://openrouter.ai/api/v1/key` with `Authorization: Bearer <key>` ([docs](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key)). Works with a normal key.
+- Fields used: `usage_daily`, `usage_monthly` (USD; UTC days and months), and `byok_usage*` when `include_byok_in_limit` is true.
+- Not used: `limit`/`limit_reset` (D35), and `GET /api/v1/credits` (account balance), which needs a management key.
+- Config: `openrouter_key`, `openrouter_monthly_budget`. Budget rules are in the `openrouter()` docstring.
+
+### 5.5 Adding a new service
 1. Write `def newsvc(cfg)` returning `make_service(id, name, source, [make_window(...)...])`, or None.
 2. Add it to `COLLECTORS`.
 3. Android: add a `class NewTileProvider : TileProvider("id")`, an entry in `Tiles.PROVIDERS`/`NAMES`/`BRAND`, an `res/xml/tile_id.xml` and a `<receiver>` in the manifest.
@@ -211,10 +225,10 @@ A 1×1 home-screen widget, drawn as a 240×240 bitmap in an `ImageView` (`fitCen
 **Page 1: usage** (default)
 ```
 ┌───────────────┐
-│ Claude    65% │  name (brand colour) · % left of the SHORTEST window (~ prefix if estimate)
-│ 5h ▓▓▓░┃░░░░  │  bar fill = used %, colour = pace (D8); white line = % of time passed
+│ Claude        │  name (brand colour)
+│ 5h ▓▓▓░┃░░░░  │  label (~5h if estimate) · bar fill = used %, colour = pace (D8); white line = % of time passed
 │ 7d ▓▓▓▓┃░░░   │  second bar only if a second window exists
-│   ↻ 2h 24m    │  time to the soonest known reset · "rolling" if none · "⚠ PC offline" if stale
+│               │  empty · "⚠ PC offline" if stale · tap status for a moment (D31)
 └───────────────┘
 ```
 With only one window (e.g. 7d only), a single, taller bar sits centred.
@@ -233,7 +247,7 @@ With only one window (e.g. 7d only), a single, taller bar sits centred.
 **Placeholders:** "Open app / to set up" (no Gist ID yet), "No data / yet", "⚠ can't / read usage" (the service has an entry in `errors` and no windows).
 
 **Interaction:**
-- Tap flips the page and also triggers a refresh.
+- Tap flips the page at once and refreshes, with a short status in the footer (D31).
 - The page is stored per widget instance (`page_<appWidgetId>`).
 - Automatic refresh runs every 15 min.
 

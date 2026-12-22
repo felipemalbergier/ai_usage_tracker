@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect Claude Code, Codex and Grok plan usage and upload it to a secret GitHub Gist.
+"""Collect Claude Code, Codex and Grok plan usage and OpenRouter spending, and upload it to a secret GitHub Gist.
 
 The Android tiles read that Gist. Only usage numbers are uploaded, never keys, cookies or prompts.
 
@@ -7,6 +7,9 @@ The Android tiles read that Gist. Only usage numbers are uploaded, never keys, c
   ai-usage-tiles --pair    # show the phone pairing code again
   ai-usage-tiles --print   # show what would be uploaded, upload nothing
   ai-usage-tiles --doctor  # check every requirement, with a fix for each problem
+  ai-usage-tiles --openrouter         # add or change your OpenRouter key and monthly budget (hidden typing)
+  ai-usage-tiles --remove-openrouter  # forget the OpenRouter key and budget
+  ai-usage-tiles --install-claude-mod <folder>  # add the Claude Code mod that saves real Claude usage
   ai-usage-tiles           # collect + upload (run every 5 min by the installer's timer)
 
 GitHub login, first match wins: config "github_token", env AI_USAGE_GITHUB_TOKEN,
@@ -19,12 +22,14 @@ Output format (schema version 2) - see HANDOFF.md, "Data contract":
                               "resets_at": <epoch s or null>, "estimate": false}]}],
    "errors": {"grok": "..."}}
 A service may have one window (e.g. only 7d) or several; the tiles handle any mix.
+OpenRouter windows also hold "spent_usd" and "limit_usd"; without a limit, "used_percent" is null.
 """
 import datetime as dt
 import getpass
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -298,16 +303,137 @@ def claude_from_logs(cfg):
     return make_service("claude", "Claude", "logs", [window])
 
 
+SAVED_LIMITS_FILE = "ai-usage-tiles-limits.json"  # in CLAUDE_DIR, written by the Claude Code mod
+SAVED_FRESH = 30 * 60  # older numbers are shown as an estimate: usage elsewhere may have added more
+MOD_FILES = (".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts")
+MOD_DIR_NAME = "ai-usage-tiles-mod"
+
+
+def read_saved_limits():
+    """The mod writes the file in place, so a read can catch it half written: try again once."""
+    path = os.path.join(CLAUDE_DIR, SAVED_LIMITS_FILE)
+    for attempt in range(2):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f).get("windows") or {}
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, AttributeError):
+            if attempt == 0:
+                time.sleep(0.5)
+    return None
+
+
+def claude_from_mod(now=None):
+    """Real 5h/7d numbers that the AI Usage Tiles mod saved from inside Claude Code.
+
+    The mod (mod/ai-usage-tiles) saves them after each turn in any Claude Code session on
+    this computer: the terminal, the desktop app, `claude -p` and Remote Control. Between
+    sessions the numbers can lag usage elsewhere (claude.ai, the phone), so a window saved
+    over 30 minutes ago is marked as an estimate; one whose reset time has passed starts
+    again at 0% (also an estimate). None if no window is still running.
+    """
+    now = now or time.time()
+    saved = read_saved_limits()
+    if not isinstance(saved, dict):
+        return None
+    windows, running = [], False
+    for key, seconds in CLAUDE_WINDOWS:
+        w = saved.get(key)
+        if not isinstance(w, dict) or w.get("used_percentage") is None:
+            continue
+        resets = parse_ts(w.get("resets_at"))
+        running = running or bool(resets and resets > now)
+        stale = now - float(w.get("saved_at") or 0) > SAVED_FRESH or not resets or resets <= now
+        windows.append(make_window(seconds, w["used_percentage"], resets, estimate=stale, now=now))
+    return make_service("claude", "Claude", "logs", windows) if running else None
+
+
+def install_claude_mod(src):
+    """Copy the mod from `src` into ~/.claude and have every Claude Code session load it.
+
+    Claude Code loads the folders named in CLAUDE_CODE_PLUGIN_DIRS, read from the `env`
+    block of ~/.claude/settings.json (so desktop app sessions get it too). Other folders
+    already named there are kept. Running it again changes nothing but the mod's files.
+    """
+    dest = os.path.join(CLAUDE_DIR, MOD_DIR_NAME)
+    for rel in MOD_FILES:
+        target = os.path.join(dest, *rel.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(os.path.join(src, *rel.split("/")), target)
+    settings_path = os.path.join(CLAUDE_DIR, "settings.json")
+    try:
+        with open(settings_path, encoding="utf-8") as f:
+            settings = json.load(f)
+    except FileNotFoundError:
+        settings = {}
+    env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
+    entry = "~/.claude/" + MOD_DIR_NAME if CLAUDE_DIR == os.path.join(HOME, ".claude") else dest
+    dirs = [d for d in str(env.get("CLAUDE_CODE_PLUGIN_DIRS") or "").split(os.pathsep) if d]
+    if not any(os.path.normcase(os.path.expanduser(d)).rstrip("\\/") == os.path.normcase(dest) for d in dirs):
+        if os.path.exists(settings_path):
+            shutil.copyfile(settings_path, settings_path + ".before-ai-usage-tiles")
+        env["CLAUDE_CODE_PLUGIN_DIRS"] = os.pathsep.join(dirs + [entry])
+        settings["env"] = env
+        tmp = settings_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2)
+        os.replace(tmp, settings_path)
+    print(f"Claude Code mod installed in {dest}. Sessions you start from now on save your Claude usage.")
+
+
+def uninstall_claude_mod():
+    """Undo install_claude_mod: drop the mod's folder and its CLAUDE_CODE_PLUGIN_DIRS entry."""
+    dest = os.path.join(CLAUDE_DIR, MOD_DIR_NAME)
+    settings_path = os.path.join(CLAUDE_DIR, "settings.json")
+    try:
+        with open(settings_path, encoding="utf-8") as f:
+            settings = json.load(f)
+        env = settings.get("env") or {}
+        dirs = [d for d in str(env.get("CLAUDE_CODE_PLUGIN_DIRS") or "").split(os.pathsep) if d]
+        keep = [d for d in dirs
+                if os.path.normcase(os.path.expanduser(d)).rstrip("\\/") != os.path.normcase(dest)]
+        if keep != dirs:
+            if keep:
+                env["CLAUDE_CODE_PLUGIN_DIRS"] = os.pathsep.join(keep)
+            else:
+                env.pop("CLAUDE_CODE_PLUGIN_DIRS", None)
+            if not env:
+                settings.pop("env", None)
+            tmp = settings_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(settings, f, indent=2)
+            os.replace(tmp, settings_path)
+    except (OSError, ValueError, AttributeError):
+        pass
+    shutil.rmtree(dest, ignore_errors=True)
+    try:
+        os.remove(os.path.join(CLAUDE_DIR, SAVED_LIMITS_FILE))
+    except OSError:
+        pass
+
+
 def claude(cfg):
-    return claude_from_api() or claude_from_logs(cfg)
+    return claude_from_api() or claude_from_mod() or claude_from_logs(cfg)
 
 
 # --------------------------------------------------------------------- Codex
 
 def codex(cfg):
-    """Latest rate-limit snapshot Codex wrote to its session logs."""
+    """Latest rate-limit snapshot Codex wrote to its session logs.
+
+    Codex can write several snapshots per turn, one per limit bucket ("limit_id"). The
+    "codex" bucket holds the 5h/weekly plan limits; others such as "premium" are often
+    empty (primary/secondary null) and are written a moment later. So only snapshots
+    with numbers count, and the "codex" bucket (or one with no limit_id) wins over others.
+    """
     cutoff = time.time() - 8 * DAY
-    best_ts, best = 0.0, None
+    found = {True: (0.0, None), False: (0.0, None)}  # is the plan bucket? -> (ts, limits)
+
+    def has_numbers(limits):
+        return any(isinstance(limits.get(k), dict) and limits[k].get("used_percent") is not None
+                   for k in ("primary", "secondary"))
+
     for path in glob.glob(os.path.join(CODEX_DIR, "sessions", "**", "*.jsonl"), recursive=True):
         try:
             if os.path.getmtime(path) < cutoff:
@@ -323,10 +449,14 @@ def codex(cfg):
                     payload = d.get("payload") or d.get("msg") or d
                     limits = payload.get("rate_limits")
                     ts = parse_ts(d.get("timestamp")) or os.path.getmtime(path)
-                    if isinstance(limits, dict) and ts >= best_ts:
-                        best_ts, best = ts, limits
+                    if not isinstance(limits, dict) or not has_numbers(limits):
+                        continue
+                    plan = limits.get("limit_id") in (None, "codex")
+                    if ts >= found[plan][0]:
+                        found[plan] = (ts, limits)
         except OSError:
             continue
+    best_ts, best = found[True] if found[True][1] else found[False]
     if not best:
         return None
 
@@ -376,7 +506,130 @@ def grok(cfg):
     return make_service("grok", "Grok", "web", list(by_seconds.values())) if by_seconds else None
 
 
-COLLECTORS = (("claude", claude), ("codex", codex), ("grok", grok))
+# ---------------------------------------------------------------- OpenRouter
+
+OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key"
+
+
+def openrouter_key_info(key):
+    """What OpenRouter says about this key: spending per UTC day and month, among others."""
+    if not re.fullmatch(r"[!-~]+", key):  # checked here because urllib's own error would print the key
+        raise ValueError("the saved OpenRouter key holds spaces or odd characters")
+    return http_json(OPENROUTER_KEY_URL, headers={"Authorization": f"Bearer {key}",
+                                                  "User-Agent": "ai-usage-tiles"})["data"]
+
+
+def openrouter_window(label, seconds, spent, limit, resets_at):
+    """A spending window. used_percent is null when there's no limit to compare with."""
+    w = make_window(seconds, 100.0 * spent / limit if limit else 0, resets_at)
+    w["id"] = label
+    if limit is None:
+        w["used_percent"] = None
+    w["spent_usd"] = round(spent, 4)
+    w["limit_usd"] = round(limit, 4) if limit is not None else None
+    return w
+
+
+def openrouter(cfg):
+    """OpenRouter spending of one API key: today and this month, in US dollars.
+
+    Off unless config has "openrouter_key" (set by --openrouter). Only amounts, unless the user set
+    "openrouter_monthly_budget": then this month is compared with it, and today with an even daily
+    share. The key's own limit at OpenRouter is ignored on purpose (HANDOFF.md, D35).
+    OpenRouter's days and months start at midnight UTC.
+    """
+    key = cfg.get("openrouter_key")
+    if not key:
+        return None
+    data = openrouter_key_info(key)
+    byok = bool(data.get("include_byok_in_limit"))
+
+    def spent(period):
+        return float(data[f"usage{period}"]) + (float(data.get(f"byok_usage{period}") or 0) if byok else 0.0)
+
+    today = dt.datetime.fromtimestamp(time.time(), dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    month = today.replace(day=1)
+    next_month = (month + dt.timedelta(days=32)).replace(day=1)
+    days = (next_month - month).days
+    budget = cfg.get("openrouter_monthly_budget")
+    budget = float(budget) if budget else None
+    return make_service("openrouter", "OpenRouter", "api", [
+        openrouter_window("1d", DAY, spent("_daily"), budget / days if budget else None,
+                          (today + dt.timedelta(days=1)).timestamp()),
+        openrouter_window("mo", days * DAY, spent("_monthly"), budget, next_month.timestamp())])
+
+
+def openrouter_summary(service):
+    names = {"1d": "today", "mo": "this month"}
+    return ", ".join(f"${w['spent_usd']:.2f} {names[w['id']]}"
+                     + (f" of ${w['limit_usd']:.2f}" if w["limit_usd"] is not None else "")
+                     for w in service["windows"])
+
+
+def parse_budget(text):
+    """'20', '$20' or '12,50' -> dollars. ValueError for anything else, including zero."""
+    m = re.fullmatch(r"\$?\s*(\d+)(?:[.,](\d{1,2}))?", text.strip())
+    value = float(f"{m[1]}.{m[2] or 0}") if m else 0
+    if not value:
+        raise ValueError("not an amount")
+    return value
+
+
+def setup_openrouter():
+    """Ask for the key (hidden) and a monthly budget, check them with OpenRouter, save them on this computer."""
+    if not interactive():
+        sys.exit("Run this yourself in a normal terminal window: it asks for your OpenRouter key with hidden typing.")
+    cfg = load_config()
+    print("Your key stays on this computer. Only the dollar amounts it has spent are uploaded to your secret Gist.")
+    print("Keys: https://openrouter.ai/settings/keys\n")
+    prompt = "Paste your OpenRouter API key (hidden; right-click pastes on Windows"
+    prompt += "; press Enter to keep the saved one): " if cfg.get("openrouter_key") else "): "
+    key = getpass.getpass(prompt).strip() or cfg.get("openrouter_key")
+    if not key:
+        sys.exit("No key entered; nothing changed.")
+    try:
+        info = openrouter_key_info(key)
+    except urllib.error.HTTPError as e:
+        sys.exit("OpenRouter doesn't accept that key; nothing changed." if e.code == 401
+                 else f"OpenRouter answered HTTP {e.code}; nothing changed. Try again later.")
+    except urllib.error.URLError as e:
+        sys.exit(f"Couldn't reach OpenRouter ({e.reason}); nothing changed.")
+    except ValueError:
+        sys.exit("That doesn't look like an OpenRouter key; nothing changed.")
+    if info.get("is_management_key"):
+        print("Note: this is a management key, which can't run models, so its own spending stays at $0.")
+
+    old = cfg.get("openrouter_monthly_budget")
+    print("\nWithout a budget the tile shows just the dollars. A monthly budget adds bars; it never blocks the key.")
+    keep = f"keep ${old:g}" if old else "none, just dollars"
+    while True:
+        answer = input(f"Monthly budget, e.g. 20 (Enter = {keep}, 0 = none): ").strip()
+        try:
+            budget = old if not answer else None if answer == "0" else parse_budget(answer)
+            break
+        except ValueError:
+            print("Type an amount such as 20 or 12.50.")
+
+    cfg = load_config()  # the 5-min task may have saved something while we waited
+    cfg["openrouter_key"] = key
+    cfg.pop("openrouter_monthly_budget", None)
+    if budget:
+        cfg["openrouter_monthly_budget"] = budget
+    save_config(cfg)
+    print(f"\nSaved. OpenRouter: {openrouter_summary(openrouter(cfg))}.")
+    print("The tile gets it with the next upload, within 5 minutes.")
+
+
+def remove_openrouter():
+    cfg = load_config()
+    had = cfg.pop("openrouter_key", None)
+    cfg.pop("openrouter_monthly_budget", None)
+    if had:
+        save_config(cfg)
+    print("OpenRouter key removed from this computer." if had else "No OpenRouter key was saved.")
+
+
+COLLECTORS = (("claude", claude), ("codex", codex), ("grok", grok), ("openrouter", openrouter))
 
 
 # ---------------------------------------------------------------------- Gist
@@ -560,9 +813,17 @@ def doctor(cfg):
             api = claude_from_api()
         except Exception:
             pass
+        sl = claude_from_mod()
         if api:
             add("ok", "Claude Code", "exact usage via your Claude Code login: "
                 + ", ".join(w["id"] for w in api["windows"]))
+        elif sl:
+            fresh = not any(w["estimate"] for w in sl["windows"])
+            add("ok" if fresh else "warn", "Claude Code",
+                "real usage saved by the Claude Code mod: " + ", ".join(w["id"] for w in sl["windows"])
+                + ("" if fresh else " (last saved over 30 min ago, may be behind)"),
+                "" if fresh else "It refreshes the next time you use Claude Code on this computer")
+            claude_estimate = not fresh
         else:
             claude_estimate = True
             oauth = claude_credentials()
@@ -578,6 +839,12 @@ def doctor(cfg):
             else:
                 add("warn", "Claude Code", "login found but the usage API failed; using log estimate",
                     "Try again in a few minutes. If it keeps failing, run `claude auth login`")
+
+        if not os.path.isfile(os.path.join(CLAUDE_DIR, MOD_DIR_NAME, "hooks", "register.ts")):
+            add("warn", "Claude Code mod", "not installed: Claude's numbers stop when the saved login expires",
+                "Re-run the installer, which adds it (see README)")
+        else:
+            add("ok", "Claude Code mod", "installed; saves your Claude usage after each Claude Code turn")
 
     # 3. Codex
     if not os.path.isdir(os.path.join(CODEX_DIR, "sessions")):
@@ -606,7 +873,17 @@ def doctor(cfg):
             add("warn", "Grok", f"failed: {type(e).__name__}: {e}"[:160],
                 "Copy a fresh Cookie header and User-Agent from grok.com in your browser, or remove grok_cookie")
 
-    # 5. GitHub login
+    # 5. OpenRouter (optional)
+    if not cfg.get("openrouter_key"):
+        add("ok", "OpenRouter", "not configured (optional; add a key with --openrouter)")
+    else:
+        try:
+            add("ok", "OpenRouter", openrouter_summary(openrouter(cfg)))
+        except Exception as e:
+            add("warn", "OpenRouter", f"failed: {type(e).__name__}: {e}"[:160],
+                "If the key was deleted or replaced, run --openrouter again in your own terminal")
+
+    # 6. GitHub login
     token = github_token(cfg)
     if not token:
         add("fail", "GitHub login", "none found",
@@ -639,7 +916,7 @@ def doctor(cfg):
         except urllib.error.URLError as e:
             add("fail", "GitHub login", f"can't reach GitHub ({e.reason})", "Check your internet connection")
 
-    # 6. Gist (what the phone reads)
+    # 7. Gist (what the phone reads)
     gid = cfg.get("gist_id")
     if not gid:
         add("fail", "Gist", "not created yet", "Run: ai-usage-tiles --setup")
@@ -660,14 +937,14 @@ def doctor(cfg):
         except Exception as e:
             add("fail", "Gist", f"{gid} unreadable: {type(e).__name__}", "Run --setup, then --doctor again")
 
-    # 7. Scheduler (exactly one)
+    # 8. Scheduler (exactly one)
     add(*scheduler_status())
     schedules = collector_schedules()
     if len(schedules) > 1:
         add("fail", "Duplicates", f"{len(schedules)} schedules run the collector: {', '.join(schedules)}",
             "Re-run the installer: it keeps one and removes the others")
 
-    # 8. Phone links (the maintainer publishes these; pairing by Gist ID works without them)
+    # 9. Phone links (the maintainer publishes these; pairing by Gist ID works without them)
     if link_missing(PAIR_PAGE):
         add("warn", "Pairing page", f"not online ({PAIR_PAGE})", "Paste the Gist ID into the app instead")
     apk = apk_url()
@@ -683,7 +960,7 @@ def doctor(cfg):
             print(f"         fix: {fix}")
     usable = bool(collect(cfg)["services"])
     if not usable:
-        print("\n[FAIL] No AI service is giving usage data yet. Fix at least one of Claude Code / Codex / Grok.")
+        print("\n[FAIL] No AI service is giving usage data yet. Fix at least one of Claude Code / Codex / Grok / OpenRouter.")
     failed = any(r[0] == "fail" for r in results) or not usable
     if failed:
         print("\nResult: needs attention")
@@ -771,6 +1048,21 @@ def main():
     cfg = load_config()
     if "--doctor" in sys.argv:
         sys.exit(doctor(cfg))
+    if "--install-claude-mod" in sys.argv:
+        args = sys.argv[sys.argv.index("--install-claude-mod") + 1:]
+        if not args:
+            sys.exit("Usage: --install-claude-mod <folder holding the mod's .claude-plugin and hooks>")
+        install_claude_mod(args[0])
+        return
+    if "--uninstall-claude-mod" in sys.argv:
+        uninstall_claude_mod()
+        return
+    if "--openrouter" in sys.argv:
+        setup_openrouter()
+        return
+    if "--remove-openrouter" in sys.argv:
+        remove_openrouter()
+        return
     if "--pair" in sys.argv:
         if not cfg.get("gist_id"):
             sys.exit("Not set up yet. Run: ai-usage-tiles --setup")
