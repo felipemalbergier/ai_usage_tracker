@@ -304,17 +304,10 @@ class OpenRouter(Sandbox):
         rows, _ = self.read({"openrouter_monthly_budget": 31.0}, limit=5, limit_reset="daily")
         self.assertEqual(rows, [("1d", 50.0, 0.5, 1.0), ("mo", 20.0, 6.2, 31.0)])
 
-    def test_key_limits(self):
-        self.assertEqual(self.read(limit=62, limit_reset="monthly")[0],
-                         [("1d", 25.0, 0.5, 2.0), ("mo", 10.0, 6.2, 62.0)])
-        self.assertEqual(self.read(limit=2, limit_reset="daily")[0],
-                         [("1d", 25.0, 0.5, 2.0), ("mo", None, 6.2, None)])
-        rows, s = self.read(limit=6, limit_reset="weekly")
-        self.assertEqual(rows, [("7d", 50.0, 3.0, 6.0), ("mo", None, 6.2, None)])
-        self.assertEqual(iso(s["windows"][0]["resets_at"]), "2026-12-28T00:00:00Z")  # Monday
-        self.assertEqual(self.read(limit=50, limit_reset=None)[0],
-                         [("all", 80.0, 40.0, 50.0), ("mo", None, 6.2, None)])
-        self.assertEqual(self.read(limit=0, limit_reset=None)[0][0], ("all", 100.0, 40.0, 0.0))
+    def test_the_keys_own_limit_is_ignored(self):
+        for reset in (None, "daily", "weekly", "monthly"):
+            self.assertEqual(self.read(limit=150, limit_reset=reset)[0],
+                             [("1d", None, 0.5, None), ("mo", None, 6.2, None)])
 
     def test_byok_counts_only_when_the_key_counts_it(self):
         self.assertEqual(self.read(include_byok_in_limit=True)[0][1], ("mo", None, 15.2, None))

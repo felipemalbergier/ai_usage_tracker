@@ -512,7 +512,7 @@ OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key"
 
 
 def openrouter_key_info(key):
-    """What OpenRouter says about this key: spending per UTC day/week/month and its own limit."""
+    """What OpenRouter says about this key: spending per UTC day and month, among others."""
     if not re.fullmatch(r"[!-~]+", key):  # checked here because urllib's own error would print the key
         raise ValueError("the saved OpenRouter key holds spaces or odd characters")
     return http_json(OPENROUTER_KEY_URL, headers={"Authorization": f"Bearer {key}",
@@ -521,7 +521,7 @@ def openrouter_key_info(key):
 
 def openrouter_window(label, seconds, spent, limit, resets_at):
     """A spending window. used_percent is null when there's no limit to compare with."""
-    w = make_window(seconds, 100.0 * spent / limit if limit else (100 if limit == 0 else 0), resets_at)
+    w = make_window(seconds, 100.0 * spent / limit if limit else 0, resets_at)
     w["id"] = label
     if limit is None:
         w["used_percent"] = None
@@ -533,12 +533,10 @@ def openrouter_window(label, seconds, spent, limit, resets_at):
 def openrouter(cfg):
     """OpenRouter spending of one API key: today and this month, in US dollars.
 
-    Off unless config has "openrouter_key" (set by --openrouter). The bars need a limit:
-      1. "openrouter_monthly_budget" from the config, else the key's own monthly limit. The day bar
-         then compares today with an even share of it (budget / days in the month).
-      2. A key limit that resets daily or weekly, or never, fills the bar of that period instead.
-      3. No limit at all: only dollar amounts.
-    OpenRouter's days, weeks (from Monday) and months all start at midnight UTC.
+    Off unless config has "openrouter_key" (set by --openrouter). Only amounts, unless the user set
+    "openrouter_monthly_budget": then this month is compared with it, and today with an even daily
+    share. The key's own limit at OpenRouter is ignored on purpose (HANDOFF.md, D35).
+    OpenRouter's days and months start at midnight UTC.
     """
     key = cfg.get("openrouter_key")
     if not key:
@@ -553,30 +551,16 @@ def openrouter(cfg):
     month = today.replace(day=1)
     next_month = (month + dt.timedelta(days=32)).replace(day=1)
     days = (next_month - month).days
-    tomorrow = (today + dt.timedelta(days=1)).timestamp()
-    next_week = (today + dt.timedelta(days=7 - today.weekday())).timestamp()
-
-    limit, period = data.get("limit"), data.get("limit_reset")
-    limit = float(limit) if limit is not None else None
-    monthly = cfg.get("openrouter_monthly_budget")
-    if monthly is None and period == "monthly":
-        monthly = limit
-    first = openrouter_window("1d", DAY, spent("_daily"), None, tomorrow)
-    if monthly is not None:
-        first = openrouter_window("1d", DAY, spent("_daily"), float(monthly) / days, tomorrow)
-    elif limit is not None and period == "daily":
-        first = openrouter_window("1d", DAY, spent("_daily"), limit, tomorrow)
-    elif limit is not None and period == "weekly":
-        first = openrouter_window("7d", 7 * DAY, spent("_weekly"), limit, next_week)
-    elif limit is not None:  # never resets: the key stops for good once it's spent
-        first = openrouter_window("all", 0, spent(""), limit, None)
+    budget = cfg.get("openrouter_monthly_budget")
+    budget = float(budget) if budget else None
     return make_service("openrouter", "OpenRouter", "api", [
-        first, openrouter_window("mo", days * DAY, spent("_monthly"),
-                                 float(monthly) if monthly is not None else None, next_month.timestamp())])
+        openrouter_window("1d", DAY, spent("_daily"), budget / days if budget else None,
+                          (today + dt.timedelta(days=1)).timestamp()),
+        openrouter_window("mo", days * DAY, spent("_monthly"), budget, next_month.timestamp())])
 
 
 def openrouter_summary(service):
-    names = {"1d": "today", "7d": "this week", "mo": "this month", "all": "in total"}
+    names = {"1d": "today", "mo": "this month"}
     return ", ".join(f"${w['spent_usd']:.2f} {names[w['id']]}"
                      + (f" of ${w['limit_usd']:.2f}" if w["limit_usd"] is not None else "")
                      for w in service["windows"])
@@ -616,8 +600,8 @@ def setup_openrouter():
         print("Note: this is a management key, which can't run models, so its own spending stays at $0.")
 
     old = cfg.get("openrouter_monthly_budget")
-    print("\nA monthly budget in US dollars gives the tile its bars. It only colours the tile and never blocks the key.")
-    keep = f"keep ${old:g}" if old else "no budget of your own"
+    print("\nWithout a budget the tile shows just the dollars. A monthly budget adds bars; it never blocks the key.")
+    keep = f"keep ${old:g}" if old else "none, just dollars"
     while True:
         answer = input(f"Monthly budget, e.g. 20 (Enter = {keep}, 0 = none): ").strip()
         try:

@@ -95,12 +95,11 @@ Run this in your own terminal, then type or paste the key when it asks (the key 
 ```
 <command from the table below> --openrouter
 ```
-It also asks for a monthly budget in US dollars. OpenRouter is pay-as-you-go, so the bars need something to compare with:
-- **With a budget** (yours, or a monthly limit set on the key at OpenRouter): the `mo` bar is this month's spending against the budget, and the `1d` bar is today's spending against an even daily share of it.
-- **With a daily, weekly or lifetime limit on the key:** that period gets a bar, and this month shows as an amount.
-- **With neither:** the tile shows just the two dollar amounts. A tap only refreshes them.
+The tile then shows two dollar amounts: today (`1d`) and this month (`mo`). A tap refreshes them.
 
-With a budget or limit, tap the tile to see the amounts. Days and months follow OpenRouter's clock (UTC). Your account's credit balance isn't shown, because OpenRouter only gives it to management keys. `--remove-openrouter` forgets the key.
+It also asks for an optional monthly budget in US dollars. With one, the tile gets bars: this month against the budget, and today against an even daily share of it. A tap then shows the amounts. A spending limit set on the key at OpenRouter isn't shown.
+
+Days and months follow OpenRouter's clock (UTC). Your account's credit balance isn't shown, because OpenRouter only gives it to management keys. `--remove-openrouter` forgets the key.
 
 **Limits:**
 - Only computers running the collector count. Claude Code on the web and Codex cloud tasks show up late or not at all.
@@ -108,7 +107,7 @@ With a budget or limit, tap the tile to see the amounts. Days and months follow 
 - Per-model limits (e.g. Opus-only weekly limits) aren't shown.
 
 ## Privacy
-- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). If you add an OpenRouter key, it also holds the dollars that key has spent and its limit or budget. No prompts, code, tokens, cookies or file paths.
+- The Gist holds **only**: service names, window lengths, % used, reset times, the upload time, how each number was read (`api`, `logs` or `web`) and short error codes (like `http_403`). If you add an OpenRouter key, it also holds the dollars that key has spent and your budget, if you set one. No prompts, code, tokens, cookies or file paths.
 - It's a *secret* Gist. It isn't listed anywhere, but anyone who has the Gist ID or link can read it, along with your GitHub username and the Gist's edit history (which shows roughly when your PC was on). Keep the link to yourself.
 - Your GitHub token and the optional Grok cookie and OpenRouter key stay in a local config file, readable only by you.
 - **Uninstall:** see [AGENTS.md](AGENTS.md#phase-8-uninstall-only-if-asked). Then delete the Gist at gist.github.com.

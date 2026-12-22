@@ -59,7 +59,7 @@ Newest last. Don't reverse any of these without asking the owner.
 | D32 | **No big percentage on the tile.** An estimate shows as `~` before the window label (`~5h`). | The owner's decision |
 | D34 | **No reset time on page 1.** Reset times are only on page 2, next to their window label. | The owner's decision: the line showed the soonest reset, so Claude's was the 5h one and Codex's the 7d one, and they didn't compare |
 | D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public, so anyone could sign an APK that Android accepts as an update to a debug install. It never signs a release: without the secret key (D22) the release workflow stops. | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
-| D35 | **OpenRouter tile = spending of one API key**, today and this month. Bars compare it with a monthly budget (the user's, else the key's own limit; today's bar uses an even daily share). With no limit the tile shows only the dollar amounts, on both pages, with no reset times. With a limit, page 2 shows dollars instead of reset times. | It's pay-as-you-go, so there are no 5h/7d windows. No budget, just numbers and no reset text, is the owner's choice (2026-12-22). |
+| D35 | **OpenRouter tile = spending of one API key**, today and this month. It shows only the dollar amounts, on both pages, with no reset times. The key's own limit at OpenRouter is ignored. Only a monthly budget the user sets adds bars (today's uses an even daily share), and then page 2 shows dollars instead of reset times. | It's pay-as-you-go, so there are no 5h/7d windows. Only dollars, no reset text and no bar for the key's limit, is the owner's choice (2026-12-22). |
 | D36 | **The OpenRouter key is typed on the PC only** (`--openrouter`, hidden input) and lives in the config file. Spending in dollars does go to the Gist. | The repo is public and the key can spend money |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA`, OpenRouter `#94A3B8` | Each service name is drawn in its brand colour |
 
@@ -154,7 +154,7 @@ This is the one central format. Every source is converted to it in the collector
 | `windows` | **1 or more**, sorted shortest first. Never assume 5h and 7d are both present. |
 | `windows[].id` | Label made from `seconds`: `5h`, `7d`, `2h`, … |
 | `used_percent` | 0–100, clamped. `null` for an OpenRouter window without a limit. |
-| `spent_usd`, `limit_usd` | OpenRouter windows only: dollars spent, and the limit or budget (`null` if none). Window ids there are `1d`, `7d`, `mo` and `all` (lifetime limit, `seconds` 0). |
+| `spent_usd`, `limit_usd` | OpenRouter windows only: dollars spent, and the budget (`null` if none). Window ids there are `1d` and `mo`. |
 | `resets_at` | Epoch seconds, or **`null`** when unknown (rolling window, or no active window). The collector already zeroes windows whose reset has passed, and so does the app, because data can be up to 3 h old. |
 | `estimate` | `true` when the number is a guess (Claude log fallback). Shown as `~` before the window label. |
 | `errors` | Per-service short error code (`http_403`, `network`, `parse`, `file`, or the exception type). Full text stays in the PC log, so no local paths are uploaded. One failing source never blocks the others. |
@@ -205,8 +205,8 @@ This is the one central format. Every source is converted to it in the collector
 
 ### 5.4 OpenRouter (API key), status: tested against the documented response, not yet with a real key
 - `GET https://openrouter.ai/api/v1/key` with `Authorization: Bearer <key>` ([docs](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key)). Works with a normal key.
-- Fields used: `usage`, `usage_daily`, `usage_weekly`, `usage_monthly` (USD; UTC days, Monday weeks, UTC months), `limit`, `limit_reset` (`daily`/`weekly`/`monthly`/null), and `byok_usage*` when `include_byok_in_limit` is true.
-- Not used: `GET /api/v1/credits` (account balance), which needs a management key.
+- Fields used: `usage_daily`, `usage_monthly` (USD; UTC days and months), and `byok_usage*` when `include_byok_in_limit` is true.
+- Not used: `limit`/`limit_reset` (D35), and `GET /api/v1/credits` (account balance), which needs a management key.
 - Config: `openrouter_key`, `openrouter_monthly_budget`. Budget rules are in the `openrouter()` docstring.
 
 ### 5.5 Adding a new service
