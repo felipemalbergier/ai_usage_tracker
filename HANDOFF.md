@@ -55,6 +55,10 @@ Newest last. Don't reverse any of these without asking the owner.
 | D28 | **`--doctor` says "all good" only when Claude numbers are exact.** With a log estimate it says so and still exits 0. It also warns when the pairing page or APK release isn't online, and `--pair` then shows only the Gist ID. | In a real install, "all good" hid a missing Claude login, and the printed link was a 404 |
 | D29 | **The Windows installer refuses to run inside a packaged app** (it checks whether a probe file in `%LOCALAPPDATA%` lands in `Packages\…\LocalCache`). | Task Scheduler can't see files redirected there, so the install would look fine and never run |
 | D30 | **One install per user, at fixed paths, run one fixed way** (the table above; `TILES` in AGENTS.md). Re-running the installer updates in place. The collector holds a run lock, both installers remove any other schedule that runs it, and `--doctor` fails on duplicates. On Windows the config sits next to the script, so it's one folder. | AI assistants were starting extra copies instead of updating the existing one |
+| D31 | **One tap flips the page and refreshes** (as in D10, now with visible feedback). No double tap. The footer shows "updating…", then how old the PC's upload is ("✓ data 3m old") or what went wrong, for 4 s. Before pairing, a tap opens the app. | The owner's decision; a double tap was tried in PR 8 and rejected. A tap gets the PC's newest upload, not a live reading. |
+| D32 | **No big percentage on the tile.** An estimate shows as `~` before the window label (`~5h`). | The owner's decision |
+| D34 | **No reset time on page 1.** Reset times are only on page 2, next to their window label. | The owner's decision: the line showed the soonest reset, so Claude's was the 5h one and Codex's the 7d one, and they didn't compare |
+| D33 | **Debug builds are signed with the key in `android/debug.keystore`.** It's public, so anyone could sign an APK that Android accepts as an update to a debug install. It never signs a release: without the secret key (D22) the release workflow stops. | CI used a new random key per run, so every new build needed an uninstall, which lost the pairing |
 | D13 | **Brand colours:** Claude `#D97757`, Codex `#10A37F`, Grok `#E7E9EA` | Each service name is drawn in its brand colour |
 
 ---
@@ -149,7 +153,7 @@ This is the one central format. Every source is converted to it in the collector
 | `windows[].id` | Label made from `seconds`: `5h`, `7d`, `2h`, … |
 | `used_percent` | 0–100, clamped |
 | `resets_at` | Epoch seconds, or **`null`** when unknown (rolling window, or no active window). The collector already zeroes windows whose reset has passed, and so does the app, because data can be up to 3 h old. |
-| `estimate` | `true` when the number is a guess (Claude log fallback). Shown with a `~` prefix. |
+| `estimate` | `true` when the number is a guess (Claude log fallback). Shown as `~` before the window label. |
 | `errors` | Per-service short error code (`http_403`, `network`, `parse`, `file`, or the exception type). Full text stays in the PC log, so no local paths are uploaded. One failing source never blocks the others. |
 
 **Rules both sides implement**
@@ -212,10 +216,10 @@ A 1×1 home-screen widget, drawn as a 240×240 bitmap in an `ImageView` (`fitCen
 **Page 1: usage** (default)
 ```
 ┌───────────────┐
-│ Claude    65% │  name (brand colour) · % left of the SHORTEST window (~ prefix if estimate)
-│ 5h ▓▓▓░┃░░░░  │  bar fill = used %, colour = pace (D8); white line = % of time passed
+│ Claude        │  name (brand colour)
+│ 5h ▓▓▓░┃░░░░  │  label (~5h if estimate) · bar fill = used %, colour = pace (D8); white line = % of time passed
 │ 7d ▓▓▓▓┃░░░   │  second bar only if a second window exists
-│   ↻ 2h 24m    │  time to the soonest known reset · "rolling" if none · "⚠ PC offline" if stale
+│               │  empty · "⚠ PC offline" if stale · tap status for a moment (D31)
 └───────────────┘
 ```
 With only one window (e.g. 7d only), a single, taller bar sits centred.
@@ -234,7 +238,7 @@ With only one window (e.g. 7d only), a single, taller bar sits centred.
 **Placeholders:** "Open app / to set up" (no Gist ID yet), "No data / yet", "⚠ can't / read usage" (the service has an entry in `errors` and no windows).
 
 **Interaction:**
-- Tap flips the page and also triggers a refresh.
+- Tap flips the page at once and refreshes, with a short status in the footer (D31).
 - The page is stored per widget instance (`page_<appWidgetId>`).
 - Automatic refresh runs every 15 min.
 

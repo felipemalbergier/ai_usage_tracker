@@ -20,6 +20,12 @@ object Store {
         prefs(ctx).edit().putInt("page_$widgetId", 1 - page(ctx, widgetId)).apply()
     fun forgetPage(ctx: Context, widgetId: Int) = prefs(ctx).edit().remove("page_$widgetId").apply()
 
+    /** Short message shown on every tile for a moment after a tap. Expires, so it can't get stuck. */
+    fun note(ctx: Context): String? =
+        prefs(ctx).getString("note", null)?.takeIf { System.currentTimeMillis() < prefs(ctx).getLong("note_until", 0) }
+    fun setNote(ctx: Context, note: String?, millis: Long = 0) =
+        prefs(ctx).edit().putString("note", note).putLong("note_until", System.currentTimeMillis() + millis).apply()
+
     fun saveResult(ctx: Context, json: String?, error: String?) {
         val e = prefs(ctx).edit().putString("last_error", error)
         if (json != null) e.putString("last_json", json)

@@ -14,10 +14,10 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
 
 ```
 ┌───────────────┐   ┌───────────────┐
-│ Claude    65% │   │ Claude      ↻ │
+│ Claude        │   │ Claude      ↻ │
 │ 5h ▓▓▓░┃░░░░  │   │ 5h      15:10 │
 │ 7d ▓▓▓▓┃░░░   │   │      in 2h 24m│
-│   ↻ 2h 24m    │   │ 7d  Thu 09:00 │
+│               │   │ 7d  Thu 09:00 │
 └───────────────┘   └───────────────┘
    page 1: usage       page 2: exact reset times (tap to flip)
 ```
@@ -27,6 +27,7 @@ Small Android home-screen tiles that show how much of your **Claude**, **Codex**
   - 🟢 behind the line: on track to last until reset
   - 🟡 up to 15 points ahead: a bit fast
   - 🔴 more than 15 points ahead: you'll run out before reset
+- **Tap a tile** to flip the page and fetch your computer's latest upload (it uploads every 5 min).
 - Handles 5h + 7d limits, only 7d, or other window lengths.
 - **You own your data.** Numbers go to a secret Gist in *your* GitHub account. There's no server and no account with us.
 

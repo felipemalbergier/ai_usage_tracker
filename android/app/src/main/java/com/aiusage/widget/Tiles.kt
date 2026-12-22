@@ -33,12 +33,11 @@ abstract class TileProvider(private val service: String) : AppWidgetProvider() {
 
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
-        if (intent.action == Tiles.ACTION_FLIP) {
+        if (intent.action == Tiles.ACTION_TAP) {
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
             if (id == -1) return
             Store.flipPage(ctx, id)
-            AppWidgetManager.getInstance(ctx).updateAppWidget(id, Tiles.render(ctx, service, javaClass, id))
-            FetchWorker.refreshNow(ctx)
+            FetchWorker.refreshFromTap(ctx) // redraws at once, then again with the new data
         }
     }
 
@@ -57,10 +56,11 @@ class GrokTileProvider : TileProvider("grok")
  * Design B ("budget bars"), drawn into a bitmap.
  * Page 1: fill = used, white line = share of the window's time already passed.
  * Page 2: exact local clock time each window resets.
+ * A tap flips the page and refreshes. Before pairing, a tap opens the app.
  * Works with 1 or 2 windows per service (see HANDOFF.md).
  */
 object Tiles {
-    const val ACTION_FLIP = "com.aiusage.widget.FLIP"
+    const val ACTION_TAP = "com.aiusage.widget.TAP"
 
     private val PROVIDERS = listOf(
         "claude" to ClaudeTileProvider::class.java,
@@ -102,14 +102,19 @@ object Tiles {
 
     fun render(ctx: Context, service: String, cls: Class<*>, widgetId: Int): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_tile)
+        val paired = Store.gistId(ctx).isNotEmpty()
         val data = Store.lastJson(ctx)?.let { runCatching { parse(it, service) }.getOrNull() }
-        val bmp = if (Store.page(ctx, widgetId) == 0) drawUsage(service, data) else drawResets(ctx, service, data)
+            ?: if (paired) Data(emptyList(), 0.0, null) else null
+        val note = Store.note(ctx)
+        val bmp = if (Store.page(ctx, widgetId) == 0) drawUsage(service, data, note)
+            else drawResets(ctx, service, data, note)
         v.setImageViewBitmap(R.id.tile, bmp)
-        val tap = Intent(ctx, cls).setAction(ACTION_FLIP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val tap = Intent(ctx, cls).setAction(ACTION_TAP).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         v.setOnClickPendingIntent(
             R.id.tile,
-            PendingIntent.getBroadcast(ctx, widgetId, tap,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            if (paired) PendingIntent.getBroadcast(ctx, widgetId, tap, flags)
+            else PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), flags)
         )
         return v
     }
@@ -141,6 +146,16 @@ object Tiles {
         }
         if (wins.size > 2) wins = listOf(wins.first(), wins.last())
         return Data(wins, root.optDouble("updated", 0.0), error)
+    }
+
+    /** After a tap: how old the PC's upload is, since a tap can't get anything newer than that. */
+    fun freshness(json: String): String {
+        val age = System.currentTimeMillis() / 1000.0 - org.json.JSONObject(json).optDouble("updated", 0.0)
+        return when {
+            age > STALE_SECS -> "⚠ PC offline"
+            age < 60 -> "✓ up to date"
+            else -> "✓ data ${until(age)} old"
+        }
     }
 
     private fun paceColor(w: Win): Int {
@@ -190,13 +205,13 @@ object Tiles {
         c.drawText(s, x, y, p)
     }
 
-    private fun header(c: Canvas, service: String, right: String) {
+    private fun header(c: Canvas, service: String, right: String = "") {
         text(c, NAMES.getValue(service), 26f, 62f, 32f, BRAND.getValue(service), bold = true)
         text(c, right, SIZE - 26f, 62f, 32f, Color.WHITE, bold = true, align = Paint.Align.RIGHT)
     }
 
     /** Returns true if it drew a placeholder instead of data. */
-    private fun placeholder(c: Canvas, data: Data?, now: Double): Boolean {
+    private fun placeholder(c: Canvas, data: Data?, note: String?): Boolean {
         val msg = when {
             data == null -> listOf("Open app", "to set up")
             data.windows.isEmpty() && data.error != null -> listOf("⚠ can't", "read usage")
@@ -205,34 +220,30 @@ object Tiles {
         }
         text(c, msg[0], SIZE / 2, 130f, 26f, DIM, align = Paint.Align.CENTER)
         text(c, msg[1], SIZE / 2, 162f, 26f, DIM, align = Paint.Align.CENTER)
+        if (note != null) text(c, note, SIZE / 2, 214f, 25f, Color.WHITE, align = Paint.Align.CENTER)
         return true
     }
 
     private fun isStale(data: Data, now: Double) = now - data.updated > STALE_SECS
 
     /** Page 1: usage bars. */
-    private fun drawUsage(service: String, data: Data?): Bitmap {
+    private fun drawUsage(service: String, data: Data?, note: String?): Bitmap {
         val (bmp, c) = canvas()
         val now = System.currentTimeMillis() / 1000.0
-        val first = data?.windows?.firstOrNull()
-        header(c, service, first?.let { (if (it.estimate) "~" else "") + "${100 - it.used}%" } ?: "–")
-        if (placeholder(c, data, now)) return bmp
+        header(c, service)
+        if (placeholder(c, data, note)) return bmp
         data!!
 
         if (data.windows.size == 1) {
             drawBar(c, data.windows[0], 112f, 40f)
         } else {
-            drawBar(c, data.windows[0], 92f, 30f)
-            drawBar(c, data.windows[1], 144f, 30f)
+            drawBar(c, data.windows[0], 94f, 34f)
+            drawBar(c, data.windows[1], 150f, 34f)
         }
 
-        val nextReset = data.windows.mapNotNull { it.resetsAt }.minOrNull()
-        val footer = when {
-            isStale(data, now) -> "⚠ PC offline"
-            nextReset != null -> "↻ ${until(nextReset - now)}"
-            else -> "rolling"
-        }
-        text(c, footer, SIZE / 2, 214f, 25f, DIM, align = Paint.Align.CENTER)
+        // Empty unless there's something to say; reset times are on page 2.
+        val footer = note ?: if (isStale(data, now)) "⚠ PC offline" else return bmp
+        text(c, footer, SIZE / 2, 214f, 25f, if (note != null) Color.WHITE else DIM, align = Paint.Align.CENTER)
         return bmp
     }
 
@@ -240,7 +251,7 @@ object Tiles {
         val left = 70f
         val right = 214f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        text(c, w.label, 24f, top + h / 2 + 9f, 24f, DIM)
+        text(c, (if (w.estimate) "~" else "") + w.label, 24f, top + h / 2 + 9f, 24f, DIM)
         p.color = TRACK
         c.drawRoundRect(RectF(left, top, right, top + h), 9f, 9f, p)
         val span = right - left
@@ -256,11 +267,11 @@ object Tiles {
     }
 
     /** Page 2: exact reset clock time per window. */
-    private fun drawResets(ctx: Context, service: String, data: Data?): Bitmap {
+    private fun drawResets(ctx: Context, service: String, data: Data?, note: String?): Bitmap {
         val (bmp, c) = canvas()
         val now = System.currentTimeMillis() / 1000.0
         header(c, service, "↻")
-        if (placeholder(c, data, now)) return bmp
+        if (placeholder(c, data, note)) return bmp
         data!!
 
         val rows = data.windows
@@ -276,7 +287,8 @@ object Tiles {
             text(c, big, SIZE - 24f, y, if (big.length > 9) 26f else 30f, Color.WHITE, bold = true, align = Paint.Align.RIGHT)
             if (small.isNotEmpty()) text(c, small, SIZE - 24f, y + 30f, 22f, DIM, align = Paint.Align.RIGHT)
         }
-        if (isStale(data, now)) text(c, "⚠ PC offline", SIZE / 2, 226f, 20f, WARN, align = Paint.Align.CENTER)
+        if (note != null) text(c, note, SIZE / 2, 226f, 20f, Color.WHITE, align = Paint.Align.CENTER)
+        else if (isStale(data, now)) text(c, "⚠ PC offline", SIZE / 2, 226f, 20f, WARN, align = Paint.Align.CENTER)
         return bmp
     }
 }

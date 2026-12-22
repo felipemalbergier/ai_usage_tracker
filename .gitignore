@@ -16,6 +16,8 @@ android/app/build/
 android/local.properties
 *.jks
 *.keystore
+# Shared debug key: not a secret, keeps debug builds updatable in place (HANDOFF.md D33)
+!android/debug.keystore
 # Python
 __pycache__/
 # Never commit personal config (tokens, cookies)
