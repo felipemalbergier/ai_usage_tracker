@@ -137,6 +137,67 @@ class Claude(Sandbox):
         with mock.patch.object(c, "http_json", return_value=api):
             self.assertEqual([w["id"] for w in c.claude({})["windows"]], ["7d"])
 
+    def write_saved(self, windows):
+        os.makedirs(os.path.join(self.home, ".claude"), exist_ok=True)
+        with open(os.path.join(self.home, ".claude", c.SAVED_LIMITS_FILE), "w") as f:
+            json.dump({"windows": windows}, f)
+
+    def test_mod_numbers_used_when_login_expired(self):
+        now = time.time()
+        self.write_saved({
+            "five_hour": {"used_percentage": 24, "resets_at": now + H, "saved_at": now - 60},
+            "seven_day": {"used_percentage": 19, "resets_at": now + 3 * D, "saved_at": now - 60}})
+        with mock.patch.object(c, "http_json", side_effect=AssertionError("no login: API must not be called")):
+            s = c.claude({})
+        self.assertEqual([(w["id"], w["used_percent"], w["estimate"]) for w in s["windows"]],
+                         [("5h", 24, False), ("7d", 19, False)])
+        check_contract(self, {"version": 2, "updated": 1, "services": [s], "errors": {}})
+
+    def test_old_or_reset_mod_numbers_are_estimates(self):
+        now = time.time()
+        self.write_saved({
+            "five_hour": {"used_percentage": 80, "resets_at": now - 60, "saved_at": now - 2 * H},
+            "seven_day": {"used_percentage": 40, "resets_at": now + D, "saved_at": now - 2 * H}})
+        s = c.claude({})
+        self.assertEqual([(w["id"], w["used_percent"], w["estimate"]) for w in s["windows"]],
+                         [("5h", 0, True), ("7d", 40, True)])
+
+    def test_all_windows_reset_falls_back_to_logs(self):
+        now = time.time()
+        self.write_saved({"five_hour": {"used_percentage": 80, "resets_at": now - 60, "saved_at": now - D}})
+        self.assertIsNone(c.claude_from_mod())
+
+    def test_half_written_file_falls_back(self):
+        os.makedirs(os.path.join(self.home, ".claude"), exist_ok=True)
+        with open(os.path.join(self.home, ".claude", c.SAVED_LIMITS_FILE), "w") as f:
+            f.write('{"windows": {"five_')
+        with mock.patch.object(c.time, "sleep", lambda s: None):
+            self.assertIsNone(c.claude_from_mod())
+
+    def test_install_claude_mod_keeps_settings_and_other_plugin_dirs(self):
+        src = os.path.join(ROOT, "mod", "ai-usage-tiles")
+        claude_dir = os.path.join(self.home, ".claude")
+        os.makedirs(claude_dir)
+        with open(os.path.join(claude_dir, "settings.json"), "w") as f:
+            json.dump({"theme": "dark", "env": {"FOO": "1", "CLAUDE_CODE_PLUGIN_DIRS": "/other"}}, f)
+        with redirect_stdout(io.StringIO()):
+            c.install_claude_mod(src)
+            c.install_claude_mod(src)  # again: no duplicate entry
+        with open(os.path.join(claude_dir, "settings.json")) as f:
+            d = json.load(f)
+        self.assertEqual(d["theme"], "dark")
+        self.assertEqual(d["env"]["FOO"], "1")
+        dirs = d["env"]["CLAUDE_CODE_PLUGIN_DIRS"].split(os.pathsep)
+        self.assertEqual(dirs[0], "/other")
+        self.assertEqual(len(dirs), 2)
+        for rel in c.MOD_FILES:
+            self.assertTrue(os.path.isfile(os.path.join(claude_dir, c.MOD_DIR_NAME, *rel.split("/"))))
+        c.uninstall_claude_mod()
+        with open(os.path.join(claude_dir, "settings.json")) as f:
+            d = json.load(f)
+        self.assertEqual(d["env"], {"FOO": "1", "CLAUDE_CODE_PLUGIN_DIRS": "/other"})
+        self.assertFalse(os.path.exists(os.path.join(claude_dir, c.MOD_DIR_NAME)))
+
     def test_expired_token_falls_back_to_log_estimate(self):
         now = time.time()
         os.makedirs(os.path.join(self.home, ".claude"))

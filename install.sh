@@ -8,7 +8,9 @@
 #   - copies one Python script to ~/.local/bin/ai-usage-tiles
 #   - adds a per-user timer (systemd on Linux, launchd on macOS, cron as fallback) that runs it every 5 min
 #   - runs setup once: finds your GitHub login, creates a secret Gist, shows the phone pairing code
-# No sudo, no system packages, no changes to Claude Code or Codex settings.
+#   - adds a Claude Code mod (~/.claude/ai-usage-tiles-mod, named in CLAUDE_CODE_PLUGIN_DIRS in
+#     ~/.claude/settings.json) that saves your real Claude 5h/weekly usage after each turn
+# No sudo, no system packages, no changes to Codex settings.
 set -euo pipefail
 
 REPO="${AI_USAGE_REPO:-felipemalbergier/ai_usage_tracker}"
@@ -37,6 +39,7 @@ remove_schedules() {
 
 uninstall() {
   remove_schedules
+  if [ -f "$BIN" ] && command -v python3 >/dev/null 2>&1; then python3 "$BIN" --uninstall-claude-mod || true; fi
   rm -f "$BIN"
   rm -rf "$CONF_DIR"
   say "Uninstalled. Your Gist is still on GitHub; delete it at https://gist.github.com if you want."
@@ -67,6 +70,22 @@ say "Installed $BIN"
 # 2. Run every 5 minutes, with exactly one scheduler: drop the old ones first
 remove_schedules
 PY="$(command -v python3)"
+
+# Claude Code mod: saves your real 5h/weekly Claude numbers after each Claude Code turn
+# (terminal, desktop app, claude -p, Remote Control), so they stay right after the login expires.
+if [ -d "$HOME/.claude" ]; then
+  if [ -n "$HERE" ] && [ -d "$HERE/mod/ai-usage-tiles" ]; then
+    MOD_SRC="$HERE/mod/ai-usage-tiles"
+  else
+    MOD_SRC="$(mktemp -d)"
+    for f in .claude-plugin/plugin.json hooks/hooks.json hooks/register.ts; do
+      mkdir -p "$MOD_SRC/$(dirname "$f")"
+      curl -fsSL "https://raw.githubusercontent.com/$REPO/$BRANCH/mod/ai-usage-tiles/$f" -o "$MOD_SRC/$f"
+    done
+  fi
+  "$PY" "$BIN" --install-claude-mod "$MOD_SRC" || say "Couldn't add the Claude Code mod (optional)"
+  case "$MOD_SRC" in "$HERE"/*) ;; *) rm -rf "$MOD_SRC" ;; esac
+fi
 if [ "$OS" = "Darwin" ]; then
   PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
   mkdir -p "$(dirname "$PLIST")"
