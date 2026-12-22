@@ -57,7 +57,8 @@ class OpenRouterTileProvider : TileProvider("openrouter")
  * Design B ("budget bars"), drawn into a bitmap.
  * Page 1: fill = used, white line = share of the window's time already passed.
  * Page 2: exact local clock time each window resets.
- * OpenRouter is pay-as-you-go: page 2 shows dollars spent, and page 1 does too when there's no limit to draw a bar for.
+ * OpenRouter is pay-as-you-go: page 2 shows dollars spent.
+ * With no budget or limit there are only the dollar amounts, on both pages, and no reset times.
  * A tap flips the page and refreshes. Before pairing, a tap opens the app.
  * Works with 1 or 2 windows per service (see HANDOFF.md).
  */
@@ -114,7 +115,9 @@ object Tiles {
         val data = Store.lastJson(ctx)?.let { runCatching { parse(it, service) }.getOrNull() }
             ?: if (paired) Data(emptyList(), 0.0, null) else null
         val note = Store.note(ctx)
-        val bmp = if (Store.page(ctx, widgetId) == 0) drawUsage(service, data, note)
+        // With only dollar amounts to show, both pages are the same: a tap just refreshes
+        val amountsOnly = data != null && data.windows.isNotEmpty() && data.windows.all { it.spent != null && it.limit == null }
+        val bmp = if (Store.page(ctx, widgetId) == 0 || amountsOnly) drawUsage(service, data, note)
             else drawResets(ctx, service, data, note)
         v.setImageViewBitmap(R.id.tile, bmp)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -309,11 +312,7 @@ object Tiles {
             val y = tops[i]
             text(c, w.label, 24f, y, 24f, DIM)
             val (big, small) = when {
-                w.spent != null -> dollars(w.spent) to when {
-                    w.limit != null -> "of ${dollars(w.limit)}"
-                    w.resetsAt != null -> "resets in ${until(w.resetsAt - now)}"
-                    else -> ""
-                }
+                w.spent != null -> dollars(w.spent) to (w.limit?.let { "of ${dollars(it)}" } ?: "")
                 w.resetsAt != null -> clock(ctx, w.resetsAt) to "in ${until(w.resetsAt - now)}"
                 w.used == 0 -> "not started" to ""
                 else -> "rolling" to "no fixed reset"

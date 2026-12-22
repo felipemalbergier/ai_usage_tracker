@@ -98,9 +98,9 @@ Run this in your own terminal, then type or paste the key when it asks (the key 
 It also asks for a monthly budget in US dollars. OpenRouter is pay-as-you-go, so the bars need something to compare with:
 - **With a budget** (yours, or a monthly limit set on the key at OpenRouter): the `mo` bar is this month's spending against the budget, and the `1d` bar is today's spending against an even daily share of it.
 - **With a daily, weekly or lifetime limit on the key:** that period gets a bar, and this month shows as an amount.
-- **With neither:** the tile shows the two dollar amounts instead of bars.
+- **With neither:** the tile shows just the two dollar amounts. A tap only refreshes them.
 
-Tap the tile to see the amounts. Days and months follow OpenRouter's clock (UTC). Your account's credit balance isn't shown, because OpenRouter only gives it to management keys. `--remove-openrouter` forgets the key.
+With a budget or limit, tap the tile to see the amounts. Days and months follow OpenRouter's clock (UTC). Your account's credit balance isn't shown, because OpenRouter only gives it to management keys. `--remove-openrouter` forgets the key.
 
 **Limits:**
 - Only computers running the collector count. Claude Code on the web and Codex cloud tasks show up late or not at all.

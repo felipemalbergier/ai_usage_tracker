@@ -69,8 +69,9 @@ class OpenRouterTileTest {
         assertNotEquals(green, b.getPixel(90, 111))
         assertTrue((70 until 214).any { b.getPixel(it, 111) == 0xFFFFFFFF.toInt() })
         assertFits(b)
-        draw("no-limit-page2", 1, window("1d", 86_400, "null", 0.26, "null"),
-            window("mo", 2_678_400, "null", 6.2, "null"))
+        val afterTap = draw("no-limit-page2", 1, window("1d", 86_400, "null", 0.26, "null"),
+            window("mo", 2_678_400, "null", 1234.5, "null"))
+        assertTrue("a tap must not add reset times", b.sameAs(afterTap))
     }
 
     @Test
